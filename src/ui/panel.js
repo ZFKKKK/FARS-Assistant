@@ -24,7 +24,7 @@
  *   1. 标题栏：左「你好，XX ▾」（切用户）＋ 刷新/复制/导出/设置/问答/关闭六个同规格图标按钮
  *   2. 进度线：紧贴标题栏下边缘的 2px 轨道。所有加载进度都走它，按钮自己**不画**进度
  *   3. 主体：基准时间 → 数据校验（可折叠）→ 分段文字（可折叠）
- *   4. 状态栏：左边三个字说状态（未到点/取数中/已生成），明细与请求数退进 title。
+ *   4. 状态栏：左边三个字说状态（未到点/取数中/已校验），明细与请求数退进 title。
  *      到截点的倒计时 0.19 已撤——截点写在主体的「基准时间」里，说一遍就够
  *
  * 交互约定
@@ -58,28 +58,41 @@
   const PANEL_HTML = `
     <div id="ht-panel" role="dialog" aria-label="简报助手" tabindex="-1" inert>
       <div class="ht-head" id="ht-head">
-        <!-- 标题栏左侧是产品名 + 版本号。1.2 起不再放"谁在用"——
-             多用户档案撤掉了：同一台机器就是同一套配置，切人反而成了
-             一个没人用的开关，还占着标题栏最显眼的位置。 -->
-        <div class="ht-brand" id="ht-brand" title="简报助手">
-          <b>简报助手</b>
-        </div>
-        <div class="ht-stat" id="ht-stat">
-          <span class="st" id="ht-st"><i class="dt" aria-hidden="true"></i><b id="ht-stb">检测中</b><i class="ht-sts" id="ht-sts" hidden></i></span>
-        </div>
+        <!-- 标题栏只留两样：左边一颗圆点加三个字说状态，右边一个查询加三个图标。
+             产品名与版本号撤掉了——面板是从站点导航点进来的，名字已经写在入口上；
+             版本号在设置页与更新提示里，占在这里只会把动作挤向两边。 -->
+        <button class="stb" id="ht-st" type="button" aria-disabled="true"
+                aria-expanded="false" aria-controls="ht-ckpop">
+          <i class="dt" id="ht-sti" aria-hidden="true"></i><b id="ht-stb">检测中</b><i class="ht-sts" id="ht-sts" hidden></i>
+        </button>
         <span class="ht-sp"></span>
-        <button class="ht-ico ht-gen" id="ht-gen" type="button" title="重新取数并成文"
-                aria-label="生成" aria-disabled="true">${HT.ICON.refresh}</button>
+        <button class="ht-ico ht-gen" id="ht-gen" type="button" title="按条件时间取数并成文"
+                aria-label="查询" aria-disabled="true">${HT.ICON.search}</button>
         <!-- 次要功能收在右上角一组，只用图标、压到墨 4：
-             标题栏只留一个被强调的动作（刷新），其余靠位置与明度退到后面。 -->
+             标题栏只留一个被强调的动作（查询），其余靠位置与明度退到后面。 -->
         <span class="ht-minor" id="ht-minor">
-          <span class="ht-vv" id="ht-ver">v—</span>
           <button class="ht-ico ht-ico-s" id="ht-cfg" type="button" aria-label="打开设置">${HT.ICON.gear}</button>
           <button class="ht-ico ht-ico-s" id="ht-help" type="button" title="口径与常见问题"
                   aria-label="打开口径与常见问题" aria-expanded="false">${HT.ICON.help}</button>
           <button class="ht-ico ht-ico-s" id="ht-close" type="button" aria-label="收起面板（Esc）">${HT.ICON.x}</button>
         </span>
         <div class="ht-hint" id="ht-hint" role="status" aria-live="polite"></div>
+      </div>
+      <!-- 校验收在一层下拉里：只有「已校验」那一行点得开。
+           里面三样：几项通过 / 仅问题还是全部 / 逐条说明。
+           早先它常驻在时间下面一行，稿子没出时也占着一块地；收成下拉之后，
+           面板顶部只剩两个时间和两个动作。 -->
+      <div class="ht-ckpop" id="ht-ckpop" role="dialog" aria-label="数据校验" hidden>
+        <div class="ck-pop-hd">
+          <em class="ic" id="ht-ckic" aria-hidden="true"></em>
+          <b class="rt" id="ht-ckrt"></b>
+          <span class="sp"></span>
+          <span class="ht-seg" id="ht-ckseg" role="group" aria-label="校验显示范围">
+            <button type="button" data-mode="issue">仅问题</button>
+            <button type="button" data-mode="all" class="on">全部</button>
+          </span>
+        </div>
+        <div class="ht-checks" id="ht-checks"></div>
       </div>
       <!-- 两份表共用一个 ⇩。都有人要，但都不常用，不值得再占一个图标位。 -->
       <div class="ht-menu" id="ht-expmenu" role="menu" aria-label="导出" hidden>
@@ -92,8 +105,8 @@
       </div>
       <div class="ht-hline" id="ht-hline"><i class="ht-hbar" id="ht-bar"></i></div>
       <div class="ht-body">
-        <!-- 时间两行 + 高频动作一组。左边只说"取哪一段"：基准是这一刻该结的那一笔，
-             查询是这一轮实际取到的；没过点时两行差一天，不用一句话再解释一遍。
+        <!-- 时间两行 + 高频动作一组。左边两行：条件时间是这一轮取数用的时间条件，
+             查询时间是按下查询的那一刻（同一次取数只写一次，不逐秒跳）。
              右边是拿走成品的两个动作，图标加一个动词，其余留给悬停。 -->
         <div class="ht-meta">
           <dl class="ht-range" id="ht-range"></dl>
@@ -104,23 +117,7 @@
                     aria-haspopup="menu" aria-expanded="false" aria-disabled="true">${HT.ICON.fileDown}<span>导出</span></button>
           </div>
         </div>
-        <!-- 标题行只留状态与项数：图标说状态（绿通过 / 橙待核），数字说多少。
-             「仅问题 / 全部」进展开区——收起时没有列表可筛，留着只是噪音。 -->
-        <div class="ht-ckbar" id="ht-cksec" hidden>
-          <button class="ht-cktog" id="ht-cktog" type="button" aria-expanded="false" aria-controls="ht-checks">
-            <em class="ic" id="ht-ckic" aria-hidden="true"></em>
-            <b class="rt" id="ht-ckrt"></b>
-            <span class="car" aria-hidden="true">▾</span>
-          </button>
-        </div>
-        <div class="ht-cksub">
-          <span class="ht-seg" id="ht-ckseg" role="group" aria-label="校验显示范围">
-            <button type="button" data-mode="issue">仅问题</button>
-            <button type="button" data-mode="all" class="on">全部</button>
-          </span>
-        </div>
-        <div class="ht-checks" id="ht-checks"></div>
-        <div id="ht-out"><div class="ht-empty">${HT.ICON.ghost}<span>点刷新图标取数并成文</span></div></div>
+        <div id="ht-out"><div class="ht-empty">${HT.ICON.ghost}<span>点查询图标取数并成文</span></div></div>
         <div class="ht-faq" id="ht-faq" hidden>
           <div class="fq-head">
             <button class="fq-back" id="ht-fqback" type="button" aria-label="返回（Esc）">${HT.ICON.back}</button>
@@ -166,21 +163,19 @@
        宿主）时，明确说出"缺哪个"，而不是在下面某一行抛一个没有上下文的
        TypeError。弹出点由 nav.js 兜住——那边会把入口置为不可用并记一条 UI-MOUNT，
        而不是让整个扩展一起白。 */
-    const NEED = ['ht-panel', 'ht-ver', 'ht-range', 'ht-hline', 'ht-bar', 'ht-out',
-      'ht-cksec', 'ht-cktog', 'ht-ckic', 'ht-checks', 'ht-ckrt', 'ht-hint', 'ht-st', 'ht-stb', 'ht-sts',
+    const NEED = ['ht-panel', 'ht-range', 'ht-hline', 'ht-bar', 'ht-out',
+      'ht-ckpop', 'ht-ckic', 'ht-checks', 'ht-ckrt', 'ht-hint', 'ht-st', 'ht-stb', 'ht-sts',
       'ht-gen', 'ht-copy', 'ht-exp', 'ht-expmenu', 'ht-faq', 'ht-fqinput', 'ht-fqnav', 'ht-fqlist', 'ht-fqcnt',
       'ht-help', 'ht-set', 'ht-setview', 'ht-cfg', 'ht-close'];
     const miss = NEED.filter(id => !$(id));
     if (miss.length) throw new Error('面板缺少节点：' + miss.join('、'));
     const panel = $('ht-panel');
-    const verEl = $('ht-ver');
     const head = panel.querySelector('.ht-head');
     const rangeBox = $('ht-range');
     const hline = $('ht-hline');
     const bar = $('ht-bar');
     const outBox = $('ht-out');
-    const ckSec = $('ht-cksec');
-    const ckTog = $('ht-cktog');
+    const ckPop = $('ht-ckpop');
     const ckBox = $('ht-checks');
     const ckRt = $('ht-ckrt');
     const hintEl = $('ht-hint');
@@ -222,6 +217,9 @@
        导出要用：校验结论只对生成那一刻的正文成立，人改完字之后再去上报，
        稿子和校验就对不上了，导出件里必须留痕。 */
     let lastRun = null;
+    /* 按下查询的那一刻。一次取数只写一次（不随进度跳），面板关掉就清 ——
+       草稿本来也不跨会话，留着上一次的时刻只会和屏上空白的正文对不上。 */
+    let queryAt = null;
     let editedAfterGen = false;
     let cooling = false;
     let cfg = null;
@@ -238,13 +236,16 @@
     let setOpen = false;
 
     /* ── 底部状态栏 ───────────────────────────────────────── */
-    /* 左边**只允许三个字**（检测中/请登录/未到点/已就绪/取数中/已生成/出错了），
+    /* 左边**只允许三个字**（检测中/请登录/未到点/已就绪/取数中/已校验/出错了），
        三个字是扫一眼就能抓住的长度；取数明细这类补充信息一律进 title，
        不再在右边挂一串小字——那串小字会随进度每秒抖动，比状态本身还抢眼。 */
     let footTip = '';
     function setFoot(label, tone, tip) {
       stB.textContent = label || '';
-      stEl.className = 'st' + (tone ? ' ' + tone : '');
+      stEl.className = 'stb' + (tone ? ' ' + tone : '');
+      /* 只有「已校验」那一行点得开：校验结果还挂在它下面。
+         其余状态把 aria-disabled 置上，既拦住点击，也让样式退成不可点。 */
+      stEl.setAttribute('aria-disabled', state === 'done' ? 'false' : 'true');
       footTip = tip || label || '';
       stEl.title = footTip;
       /* 状态字一换，后面的小尾巴（未同步 / 能不能点）也要跟着重算：
@@ -312,7 +313,7 @@
       if (!sp || outBox.querySelector('.ht-item')) return;
       /* 空态只说下一步做什么。"未到点、取的是上一周期"这件事不用再写一遍——
          顶上两行时间（基准 21 日 18 时 / 查询 20 日 18 时）已经把差异摆在明面上。 */
-      sp.textContent = '点刷新取数成文';
+      sp.textContent = '点查询取数成文';
     }
 
     /* ── 状态 ─────────────────────────────────────────────── */
@@ -357,12 +358,15 @@
       refreshTip();
       refreshGates();
       refreshEmpty();
+      /* 离开「已校验」就把校验下拉收起：里面说的是上一轮的结果，
+         留在屏上会被当成这一轮的。 */
+      if (state !== 'done' && CK) CK.hide();
       if (state === 'checking') setFoot(SN('checking'), '');
       else if (state === 'nologin') setFoot(SN('nologin'), 'warn', '请先登录业务系统，登录后自动启用');
-      /* 未到基准时间不是错误：按钮照样能取上一周期，只是取的不是今天 */
+      /* 没到条件时间不是错误：按钮照样能取上一周期，只是取的不是今天 */
       else if (state === 'pending' && cfg && cfg.baseAt)
-        setFoot(SN('pending'), '', '这个基准时间还没到，取数会拿不到数据');
-      else if (state === 'pending') setFoot(SN('pending'), '', '未到基准时间，现在生成取的是上一周期');
+        setFoot(SN('pending'), '', '这个条件时间还没到，取数会拿不到数据');
+      else if (state === 'pending') setFoot(SN('pending'), '', '未到条件时间，现在查询取的是上一周期');
       else if (state === 'ready') setFoot(SN('ready'), '', '可以取数生成');
       else if (state === 'running') setFoot(SN('running'), 'run', '正在取数…');
       else if (state === 'done') setFoot(SN('done'), 'ok');
@@ -867,34 +871,38 @@
       return ok;
     }
 
-    /* ── 基准时间 ─────────────────────────────────────────── */
-    /** 只画「基准时间」一行。
-        早先这里是「本期 / 去年同期」两行区间——两行长得很像，一眼分不出哪个是
-        要取的数、哪个只是同比参照，还得先读懂「本期」这个词指的是哪 24 小时。
-        换成结算时刻本身这一个值：它既是这次取数的右端，也是「截至…」那句话的写法，
-        一个数说清一件事。完整区间退到 title，需要核对时悬停即可。
+    /* ── 两个时间 ─────────────────────────────────────────── */
+    /** 两行：条件时间与查询时间。
+        条件时间是**这一轮取数用的时间条件**——它是取数的右端，也是「截至…」那句
+        公文的写法，点开就能改（补前天的数、按 17:30 结账）。
+        查询时间是**按下查询的那一刻**，一次取数只写一次，不随进度跳。
+        前者回答"查的是哪一段"，后者回答"什么时候查的"。 */
+    function queryAtText() {
+      if (!queryAt) return '—';
+      const d = queryAt;
+      return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日` +
+        `${d.getHours()}时${pad(d.getMinutes())}分`;
+    }
 
-        1.1 起这一行可点：点开就能指定到某一刻（补前天的数、按 17:30 结账）。
-        原来只能改设置页的「统计截点」，而且只能填时分秒，日子由"到没到点"推。 */
     function showMeta() {
       let W;
       try {
         W = HT.buildWindows(new Date(), cfg);
       } catch (e) {
-        rangeBox.innerHTML = '<dt>基准时间</dt><dd>时间配置有误</dd>';
+        rangeBox.innerHTML = '<dt>条件时间</dt><dd>时间配置有误</dd>';
         return;
       }
       rangeBox.classList.remove('is-edit');
-      /* 两行并排：基准是这一刻"该结的那一笔"，查询是这一轮"实际取到的"。
-         没过点时它们差一天——这件事原来靠状态栏一句话解释，现在两行数字自己说。
-         标签宽度由 CSS 钉死，两行才一长一短也不挪位。 */
       rangeBox.innerHTML =
-        '<div class="rw"><dt>基准时间</dt><dd>' +
+        '<div class="rw"><dt>条件时间</dt><dd title="' + esc(W.dayRange) + '">' +
         `<button type="button" id="ht-base" class="ht-base${W.explicit ? ' is-set' : ''}"` +
-        ' title="点这里改：取数截至这一刻">' +
-        `${esc(W.targetText)}<i aria-hidden="true">▾</i></button></dd></div>` +
+        ' title="点这里改：取数按这一刻结算">' +
+        `${esc(W.queryText)}<i aria-hidden="true">▾</i></button></dd></div>` +
         '<div class="rw"><dt>查询时间</dt><dd>' +
-        `<span class="q" title="${esc(W.dayRange)}">${esc(W.queryText)}</span></dd></div>`;
+        `<span class="q">${esc(queryAtText())}</span></dd></div>`;
+      /* 下拉上沿贴着标题栏下沿：标题栏高度随字号会变，写死在 CSS 里
+         遇到大字号就会压住状态那一行，所以按实测高度挪。 */
+      ckPop.style.top = (head.offsetHeight + 2) + 'px';
       paintSess();
     }
 
@@ -906,7 +914,7 @@
       const rw = rangeBox.querySelector('.rw');
       if (!rw) { showMeta(); return; }
       rangeBox.classList.add('is-edit');
-      rw.innerHTML = '<dt>基准时间</dt>' +
+      rw.innerHTML = '<dt>条件时间</dt>' +
         '<dd class="bpd">' +
         `<input type="datetime-local" step="1" class="bp-in" id="ht-basein" value="${W.baseAt}">` +
         '<span class="bp-acts">' +
@@ -918,14 +926,14 @@
       if (inp) { inp.focus(); try { inp.select(); } catch (e) { } }
     }
 
-    /** 写回基准时间。空串 = 回到自动（每天 18:00），这是「跟随每天」按的 */
+    /** 写回条件时间。空串 = 回到自动（每天 18:00），这是「跟随每天」按的 */
     async function applyBase(v) {
       const next = HT.normBaseAt(v);
       cfg.baseAt = next;
       try {
         await HT.saveCfg(cfg);
       } catch (e) {
-        hint('基准时间没存上：' + HT.ERR_CARD.STORAGE.foot, btnGen);
+        hint('条件时间没存上：' + HT.ERR_CARD.STORAGE.foot, btnGen);
         showMeta();
         return;
       }
@@ -935,7 +943,7 @@
       refreshEmpty();
       refreshAnchor();
       let msg = '已跟随每天 18:00';
-      try { msg = '基准时间已改到 ' + HT.buildWindows(new Date(), cfg).baseText; } catch (e) { }
+      try { msg = '条件时间已改到 ' + HT.buildWindows(new Date(), cfg).baseText; } catch (e) { }
       hint(msg, btnGen);
     }
 
@@ -992,15 +1000,19 @@
        点某一行的「?」由这里转给问答浮层（校验栏不知道该跳哪一条）。
        ─────────────────────────────────────────────────────── */
     CK = HT.mountChecks({
-      sec: ckSec,
-      tog: ckTog,
+      sec: ckPop,
+      /* 折叠按钮就是标题栏那一行状态：只有「已校验」时它才可点，
+         其余状态由 checks.js 按 aria-disabled 拦下（见那边的 click 处理）。 */
+      tog: stEl,
       ic: $('ht-ckic'),
       box: ckBox,
       rt: ckRt,
       segRoot: shadow,
       esc: esc,
       throttled: throttled,
-      onAsk: key => F.open('', key)
+      /* 从下拉里点某一条 → 进问答。先把下拉收起：问答翻开的是正文那块地，
+         两层叠着只会让人不知道该按哪个返回。 */
+      onAsk: key => { if (CK && CK.isOpen()) CK.toggle(); F.open('', key); }
     });
 
     const currentSegs = () => [...outBox.querySelectorAll('textarea')].map(t => t.value).filter(Boolean);
@@ -1163,10 +1175,11 @@
       fitPanelBox();
       const now = new Date();
       const tm = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
-      /* 第三类"数据拿到了但校验不通过"就在这里说清楚：稿子生成了，但数字互相矛盾。
-         措辞上不叫"失败"，因为确实出稿了；也不叫"完成"，因为不能直接上报。 */
-      setFoot(r.summary.failed ? HT.UI_WORD.chkFail : SN('done'), r.summary.failed ? 'warn' : 'ok',
-        `${tm} 生成 · ${r.meta.requests > 0 ? r.meta.requests + ' 次请求' : '缓存命中'} · 用时 ${secText}` +
+      /* 状态只有三个字：已校验。有没有待核项由圆点的颜色说（绿 / 橙），
+         具体哪几项要核对，点开这一行看下拉——状态字不再为"过没过"另起一个词，
+         否则标题栏里会出现第四个字的读数，比三个字难扫。 */
+      setFoot(SN('done'), r.summary.failed ? 'warn' : 'ok',
+        `${tm} 查询 · ${r.meta.requests > 0 ? r.meta.requests + ' 次请求' : '缓存命中'} · 用时 ${secText}` +
         (r.summary.failed ? ` · ${r.summary.failed} 项数字对不上，请核对后再上报` : ''));
       try { g.chrome.storage.local.set({ lastDay: now.toISOString().slice(0, 10) }); } catch (e) { }
 
@@ -1186,8 +1199,8 @@
         r.summary.notes = r.checks.length - jd.length;
         CK.render(r.checks, r.summary);
         if (r.summary.failed) {
-          setFoot(HT.UI_WORD.chkFail, 'warn',
-            `${tm} 生成 · 报表口径互校有 1 项对不上，请核对后再上报`);
+          setFoot(SN('done'), 'warn',
+            `${tm} 查询 · 报表口径互校有 1 项对不上，请核对后再上报`);
         }
       }).catch(e => {
         try {
@@ -1210,6 +1223,11 @@
       setState('running');
       setBar(4);
       const t0 = Date.now();
+      /* 查询时间就在按下这一下写定。原来这一格放的是"取到的那一段"，
+         与上面的条件时间在没过点时差一天，两个值都在说时间窗口，
+         反而看不出"什么时候查的"。 */
+      queryAt = new Date(t0);
+      showMeta();
 
       try {
         paintRun(await runOnce(), t0);
@@ -1301,7 +1319,7 @@
       sessGo(stEl);
     });
 
-    /* 基准时间那一行：点开编辑、确定/跟随每天/取消。用委托，
+    /* 条件时间那一行：点开编辑、确定/跟随每天/取消。用委托，
        因为这一行的 DOM 每次 showMeta 都重画。 */
     rangeBox.addEventListener('click', e => {
       const act = e.target.closest('[data-bp]');
@@ -1379,6 +1397,8 @@
       /* 点菜单以外的地方把菜单收掉。按钮自己那一下交给 click 去开合，这里跳过，
          否则 pointerdown 先收、click 再开，永远打不开。 */
       if (!expMenu.hidden && !HT.inPath(e, expMenu) && !HT.inPath(e, btnExp)) closeExp();
+      /* 校验下拉同理：点它自己那一行不算"点外面"，否则同样是先收后开。 */
+      if (CK && CK.isOpen() && !HT.inPath(e, ckPop) && !HT.inPath(e, stEl)) CK.toggle();
     }, true);
 
     document.addEventListener('pointerdown', e => {
@@ -1413,7 +1433,8 @@
 
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape') {
-        /* 逐层退出：导出菜单 / 设置 / 问答 → 专注 → 面板。一个 Esc 撤一层 */
+        /* 逐层退出：校验下拉 / 导出菜单 / 设置 / 问答 → 专注 → 面板。一个 Esc 撤一层 */
+        if (CK && CK.isOpen()) { CK.toggle(); return; }
         if (!expMenu.hidden) { closeExp(); return; }
         if (setOpen) { closeSettings(true); return; }
         if (F.isOpen()) { F.close(true); return; }
@@ -1581,16 +1602,20 @@
     }
 
     /* ── 版本 ─────────────────────────────────────────────── */
+    /* 标题栏不再显示版本号：面板是从站点导航点进来的，名字与版本写在入口、
+       设置页与更新提示里；占在标题栏只会把状态和动作挤向两边。
+       「脚本与清单版本不一致」这一条仍然要留——它说明浏览器跑的可能是旧脚本，
+       排查时第一眼要看的就是它，所以记进诊断缓冲，界面上不常驻。 */
     function showVersion() {
-      verEl.textContent = `v${META.version}`;
       let mfVer = '';
       try { mfVer = g.chrome.runtime.getManifest().version; } catch (e) { }
       if (mfVer && mfVer !== META.version) {
-        verEl.classList.add('is-stale');
-        verEl.textContent = `v${META.version} ≠ ${mfVer}`;
-        verEl.title = `脚本 ${META.version} 与清单 ${mfVer} 不一致，请重新加载扩展`;
-      } else {
-        verEl.title = `${META.name} ${META.version} · 构建 ${META.build}`;
+        try {
+          HT.obs.note({
+            code: 'VER-MISMATCH', mod: 'panel',
+            fact: `script=${META.version} manifest=${mfVer}`
+          });
+        } catch (e) { }
       }
     }
 

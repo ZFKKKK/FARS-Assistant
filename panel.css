@@ -407,11 +407,12 @@
   position: relative;
   flex: 0 0 auto;
   display: flex;
-  /* 全部走基线：名字 15px、你好 11.5px、状态 11px、倒计时 10px 四种字号
-     并排，只有基线是同一条线。之前用 center，各字号的盒子各自居中，
-     结果"未到点"比"使用者"低了 4px，看着像两行没对齐。 */
-  align-items: baseline;
-  gap: var(--ht-s1);
+  /* 一行里只剩两种东西：一颗圆点加三个字的状态、四个图标按钮。
+     全部居中对齐、等间距，不再有基线之争——名字撤掉之后没有大字号要照顾，
+     这也是"间距均匀"最省事的做法。 */
+  align-items: center;
+  gap: var(--ht-s2);
+  min-height: 38px;
   /* 左缘跟正文对齐（--ht-pad-panel），右缘保持 8：图标盒 24 里图标只占 14，
      光心天然内缩 5px，右侧若也补到 16，「关闭」会往里退 8px，
      与正文右缘差出半个图标。左 16 / 右 8 才是"两点都对齐"。 */
@@ -436,37 +437,8 @@
    给 8px 的 basis 等于每屏白扔 8px——一行标题栏总共才 384。 */
 .ht-sp { flex: 1 1 2px; min-width: 2px; }
 
-/* 品牌：产品名 + 版本号。
-   1.2 起标题栏左侧不再放"谁在用"——多用户档案撤掉了，一台机器一套配置。
-   名字是固定的四个字，版本号跟在后面；空间不够时先缩名字（省略号），
-   状态与图标都是定宽，不许被挤。 */
-.ht-brand {
-  display: flex;
-  align-items: baseline;
-  gap: var(--ht-s2);
-  flex: 0 1 auto;
-  min-width: 0;
-  padding: var(--ht-s1) 0;
-  color: var(--ht-ink-1);
-}
-.ht-brand b {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font: var(--ht-w-bold) var(--ht-t5)/1 var(--ht-font);
-  letter-spacing: var(--ht-ls-snug);
-}
-/* 版本号是等宽的：两位数的次版本号不会把后面那截推来推去。 */
-.ht-vv {
-  flex: 0 0 auto;
-  font: var(--ht-w-med) var(--ht-t1)/1 var(--ht-mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--ht-ink-4);
-  user-select: all;
-}
-/* 脚本与清单版本不一致：变成警告色，并在 title 里说清楚要重新加载 */
-.ht-vv.is-stale { color: var(--ht-ba); }
+/* 产品名与版本号从标题栏撤掉了：名字在入口上，版本在设置页与更新提示里。
+   这里不再留样式——留着只会诱使后来人把它加回来。 */
 
 /* 刷新：标题栏里唯一带强调色的按钮，规格与其它图标按钮完全一致。
    原来写「生成」两个字、52px 实心块，比旁边四个图标高一头，
@@ -511,11 +483,12 @@
   align-self: center;
   display: flex;
   align-items: center;
-  margin-left: var(--ht-s1);
-  padding-left: var(--ht-s2);
-  border-left: 1px solid var(--ht-line);
+  /* 与查询按钮之间只靠间距分开，不再画竖线：
+     一行里已经有"强调色 / 墨 4"两层明度，再加一道线就是第三种分隔手段。
+     间距取与标题栏同一个令牌，四个按钮之间与"状态—按钮"之间才一样宽。 */
+  gap: var(--ht-s2);
+  margin-left: 0;
 }
-.ht-minor .ht-vv { margin-right: var(--ht-s1); opacity: .72; }
 .ht-ico.ht-ico-s { width: 20px; height: 20px; color: var(--ht-ink-4); }
 .ht-ico.ht-ico-s svg { width: 13px; height: 13px; }
 .ht-ico.ht-ico-s:hover { background: var(--ht-bg-2); color: var(--ht-ink-2); }
@@ -773,7 +746,7 @@
    （请求还带同源 Cookie），exp 过了照样能查数。写一句"已过期"的后果是：
    人跑去登了一次，回来发现本来就是好的，中间那轮取数还被打断。
    真被拒（401/403）时，状态字自己会变成「请登录」——那才是能点的那一下。 */
-.ht-stat .ht-sts {
+.stb .ht-sts {
   flex: 0 0 auto;
   align-self: center;
   font: var(--ht-w-med) var(--ht-t1)/1 var(--ht-mono);
@@ -782,11 +755,11 @@
   color: var(--ht-wa);
   white-space: nowrap;
 }
-.ht-stat .ht-sts[hidden] { display: none; }
-/* 状态可点（没票 / 票被拒 / 快到期）时不加图标，只换光标与悬停下划线：
-   标题栏这一行已经没有空位再放一颗按钮。 */
-.ht-stat .st.is-act { cursor: pointer; }
-.ht-stat .st.is-act:hover b { text-decoration: underline; text-underline-offset: 2px; }
+.stb .ht-sts[hidden] { display: none; }
+/* 状态可点（没票 / 票被拒 / 已校验）时不加图标，只换光标与悬停下划线：
+   标题栏这一行没有空位再放一颗按钮。 */
+.stb.is-act { cursor: pointer; }
+.stb.is-act:hover b { text-decoration: underline; text-underline-offset: 2px; }
 
 /* ── 基准时间（可点开改） ───────────────────────────────
    平时读起来是一行静态值，不是按钮：面板上最主要的动作是"取数并成文"，
@@ -891,39 +864,42 @@
 }
 .bp-acts button:disabled { opacity: .4; cursor: default; background: var(--ht-bg-0); }
 
-/* ── 校验摘要行（点击展开列表） ──────────────────────────
-   这一行只有两样：状态图标与项数。图标说通过还是待核（绿 / 橙），
-   数字说几项；"全部通过 / 项待核"这些字撤掉了——绿勾配"全部通过"
-   是同一件事说两遍。筛选控件不在这一行：收起时没有列表可筛。 */
-.ht-ckbar {
+/* ── 校验下拉（只有「已校验」那一行点得开）────────────────
+   三样东西：状态图标加项数、仅问题/全部、逐条说明。
+   早先它常驻在时间下面一行，稿子没出时也占着一块地；收成下拉之后，
+   面板顶部只剩两个时间和两个动作，校验结果要看再点。 */
+.ht-ckpop {
+  position: absolute;
+  left: var(--ht-s2);
+  right: var(--ht-s2);
+  /* 上沿贴着标题栏下沿：高度由 panel.js 按标题栏实测高度写进 style.top，
+     字号设得再大也不会压住状态那一行。 */
+  top: 36px;
+  z-index: 5;
   display: flex;
-  align-items: center;
-  gap: var(--ht-s1);
-  margin: 0;
+  flex-direction: column;
+  gap: var(--ht-s2);
+  max-height: min(320px, 56vh);
+  padding: var(--ht-s2);
+  border-radius: var(--ht-r-md);
+  background: var(--ht-bg-0);
+  box-shadow: var(--ht-e2), 0 0 0 1px var(--ht-line);
+  opacity: 0;
+  transform: translateY(-3px);
+  pointer-events: none;
+  transition: opacity var(--ht-d-enter) var(--ht-e-out),
+    transform var(--ht-d-enter) var(--ht-e-out);
 }
-.ht-ckbar[hidden] { display: none; }
-.ht-cktog {
-  flex: 0 1 auto;
-  min-width: 0;
+.ht-ckpop[hidden] { display: none; }
+.ht-ckpop.open { opacity: 1; transform: none; pointer-events: auto; }
+.ck-pop-hd {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: var(--ht-s2);
-  /* 用 min-height 而不是 height：浏览器设了"最小字号"时，11px 会被抬到 16px，
-     固定 26px 装不下就上下裁掉半截字。 */
-  min-height: 26px;
-  padding: 0 var(--ht-s2) 0 var(--ht-s1);
-  border: 0;
-  border-radius: var(--ht-r-sm);
-  background: transparent;
-  color: var(--ht-ink-1);
-  font: var(--ht-w-bold) var(--ht-fs-h)/1 var(--ht-font);
-  cursor: pointer;
-  text-align: left;
-  transition: background-color var(--ht-d-press) ease;
+  padding: 0 var(--ht-s1);
 }
-.ht-cktog:hover { background: var(--ht-bg-1); }
-.ht-cktog:focus-visible { outline: 2px solid var(--ht-ac); outline-offset: 1px; }
-.ht-cktog .ic {
+.ck-pop-hd .ic {
   flex: 0 0 auto;
   display: grid;
   place-items: center;
@@ -931,9 +907,8 @@
   height: 15px;
   color: var(--ht-ok);
 }
-.ht-ckbar[data-tone="bad"] .ht-cktog .ic,
-.ht-ckbar[data-tone="warn"] .ht-cktog .ic { color: var(--ht-wa); }
-.ht-cktog .ic svg {
+.ht-ckpop[data-tone="bad"] .ck-pop-hd .ic { color: var(--ht-wa); }
+.ck-pop-hd .ic svg {
   width: 15px;
   height: 15px;
   fill: none;
@@ -942,30 +917,16 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.ht-cktog .rt {
+.ck-pop-hd .rt {
   flex: 0 0 auto;
-  font-weight: var(--ht-w-med);
-  font-size: var(--ht-t3);
+  font: var(--ht-w-med) var(--ht-t2)/1 var(--ht-font);
   color: var(--ht-ink-3);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.ht-cktog .rt.ok { color: var(--ht-ok); }
-.ht-cktog .rt.bad { color: var(--ht-wa); }
-.ht-cktog .car {
-  flex: 0 0 auto;
-  font-size: var(--ht-t1);
-  opacity: .55;
-  transition: transform var(--ht-d-press) var(--ht-e-out);
-}
-.ht-ckbar.open .ht-cktog .car { transform: rotate(180deg); }
-
-/* 展开区里的「仅问题 / 全部」：列表不露就不出现 */
-.ht-cksub { display: none; }
-.ht-ckbar.open + .ht-cksub {
-  display: flex;
-  padding: var(--ht-s1) 0 0 var(--ht-s1);
-}
+.ck-pop-hd .rt.ok { color: var(--ht-ok); }
+.ck-pop-hd .rt.bad { color: var(--ht-wa); }
+.ck-pop-hd .sp { flex: 1; }
 
 /* 段落标题左侧那道竖条：与校验栏同一套度量（段落固定用 --ht-bar-sec）。 */
 .ht-item .bar {
@@ -1004,34 +965,24 @@
 .ht-seg button:focus-visible { outline: 2px solid var(--ht-ac); outline-offset: -1px; }
 
 /* ── 校验列表 ─────────────────────────────────────────── */
-/* 折叠：grid 行 0fr → 1fr。
-   不用 JS 量 scrollHeight——量高度会在字体回退、字号改档、跨屏缩放时算错，
-   量完还得在 resize 与内容变化时重量；grid 的行过渡由布局自己算，永远是对的。
-   收起不是 display:none，所以展开时"从 0 长出来"是真能看见的。
-   收起 150 / 展开 200：展开时人在跟着读，慢一点跟得上；收起时人已经决定了，要快。 */
+/* 下拉里的清单：超过高度自己滚，不把面板撑高。
+   不再用 0fr 折叠——外层下拉本身就是开关，里层再折一道，
+   容易停在"半开"那一帧，且键盘 Tab 仍会走到看不见的行上。 */
 .ht-checks {
-  display: grid;
-  grid-template-rows: 0fr;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: none;
   margin: 0;
-  /* visibility 不能省：0fr + overflow:hidden 只是"看不见"，DOM 还在无障碍树里，
-     键盘 Tab 会停到 15 个不可见的校验项上。收起走完再隐藏（延迟 = 退出时长），
-     展开时立刻可见（延迟 0）——这样动画还在，键盘又能跳过它。 */
-  visibility: hidden;
-  transition: grid-template-rows var(--ht-d-exit) var(--ht-e-in),
-    margin var(--ht-d-exit) var(--ht-e-in),
-    visibility 0s linear var(--ht-d-exit);
+  overflow: auto;
+  overscroll-behavior: contain;
 }
-/* 溢出必须在子层裁掉：0fr 只是把行高算成 0，孩子的实际高度还在，
-   不裁它，整块照样撑开——"折不起来"十次有九次是漏了这行 overflow。 */
-.ht-checks > .ck-in { overflow: hidden; min-height: 0; }
-.ht-checks.show {
-  grid-template-rows: 1fr;
-  margin: var(--ht-s1) 0 var(--ht-s2);
-  visibility: visible;
-  transition: grid-template-rows var(--ht-d-enter) var(--ht-e-out),
-    margin var(--ht-d-enter) var(--ht-e-out),
-    visibility 0s;
+.ht-checks.show { display: block; }
+.ht-checks::-webkit-scrollbar { width: var(--ht-sb); }
+.ht-checks::-webkit-scrollbar-thumb {
+  background: var(--ht-gray-300);
+  border-radius: 0;
 }
+.ht-checks:hover::-webkit-scrollbar-thumb { background: var(--ht-gray-400); }
 /* 待核项一律直角 + 左侧一道强调线：小圆角卡片飘在方正的版式里最显突兀，
    直角加竖线更像表格里的一行，和上下两块（区间、成文段）是同一个语汇。 */
 /* 每条校验整行可点：跳到 FAQ 里对应的说明。
@@ -1629,55 +1580,57 @@
 }
 .ht-notice b { font-weight: var(--ht-w-med); }
 
-/* ── 状态：唯一的状态出口（在标题栏同一行里，名字之后）────── */
-.ht-stat {
-  flex: 0 1 auto;
-  display: flex;
-  /* 基线对齐，不是居中：状态点与分隔线各自 align-self:center 挂在中线上，
-     真正决定基线的是「未到点」那三个字，它要和左边的名字落在同一条线上。 */
-  align-items: baseline;
-  gap: var(--ht-s2);
-  min-width: 0;
-  padding: 0 var(--ht-s1);
-  font-size: var(--ht-t2);
-  line-height: var(--ht-lh-tight);
-  color: var(--ht-ink-3);
-}
-/* 一道 1px 竖线当分隔：状态和名字是两件事（"我是谁" / "现在什么状态"），
-   贴在一起会读成"使用者 你好 已生成"一长串 */
-.ht-stat::before {
-  content: '';
+/* ── 状态：唯一的状态出口（标题栏最左）────────────────────
+   一颗圆点加三个字。圆点说"通不通"，三个字说"到哪一步"；
+   颜色只在三种语义里用（绿 / 橙 / 蓝），其余一律灰。
+   只有「已校验」那一种点得开——点开是校验下拉；其余状态不可点，
+   由 panel.js 把 aria-disabled 置成 true，样式也跟着退成不可点。 */
+.stb {
   flex: 0 0 auto;
-  align-self: center;
-  width: 1px;
-  height: 11px;
-  background: var(--ht-bg-3);
-}
-.ht-stat .st {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--ht-s2);
-  min-width: 0;
+  /* 用 min-height 而不是 height：浏览器设了"最小字号"时 11px 会被抬到 16px，
+     固定高度装不下就上下裁掉半截字。 */
+  min-height: 24px;
+  /* 左缘与正文对齐：按钮自带 6px 内边距，向左抵消掉 */
+  margin-left: calc(-1 * var(--ht-s2));
+  padding: 0 var(--ht-s2);
+  border: 0;
+  border-radius: var(--ht-r-sm);
+  background: transparent;
   color: var(--ht-ink-3);
+  font: var(--ht-w-bold) var(--ht-t2)/1 var(--ht-font);
+  text-align: left;
+  cursor: default;
+  transition: background-color var(--ht-d-press) ease, color var(--ht-d-press) ease;
 }
-.ht-stat .dt {
+.stb .dt {
   flex: 0 0 auto;
-  width: 5px;
-  height: 5px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: currentColor;
-  opacity: .5;
-  align-self: center;
+  opacity: .85;
 }
-.ht-stat .st b { flex: 0 0 auto; font-weight: var(--ht-w-bold); font-size: var(--ht-t2); letter-spacing: var(--ht-ls-none); color: inherit; }
-.ht-stat .st.ok { color: var(--ht-ok); }
-.ht-stat .st.warn { color: var(--ht-wa); }
-.ht-stat .st.bad { color: var(--ht-ba); }
-.ht-stat .st.run { color: var(--ht-ac); }
-.ht-stat .sp { flex: 1; }
+.stb b {
+  flex: 0 0 auto;
+  font-weight: var(--ht-w-bold);
+  font-size: var(--ht-t2);
+  letter-spacing: var(--ht-ls-none);
+  color: inherit;
+}
+/* 三种语义色：绿 = 已校验、橙 = 待核 / 未到点、蓝 = 取数中；其余是灰 */
+.stb.ok { color: var(--ht-ok); }
+.stb.warn { color: var(--ht-wa); }
+.stb.bad { color: var(--ht-ba); }
+.stb.run { color: var(--ht-ac); }
+/* 只有这一种状态可点：悬停给一层底，光标变手 */
+.stb[aria-disabled="false"] { cursor: pointer; }
+.stb[aria-disabled="false"]:hover { background: var(--ht-bg-1); }
+.stb:focus-visible { outline: 2px solid var(--ht-ac); outline-offset: 1px; }
 /* 这里原来挂着一块「到截点还剩多久」的倒计时（.fx），0.19 撤掉了：
-   截点已经写在下面的「基准时间」里，倒计时是把同一件事说两遍；
-   而它占的几十像素正是把名字挤成「值…」的直接原因。
+   截点已经写在下面的条件时间里，倒计时是把同一件事说两遍。
    留空这一段是给后来人看的——别再往标题栏加第二块状态信息。 */
 
 .ht-hidden { display: none !important; }

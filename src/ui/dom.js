@@ -39,8 +39,11 @@
     pending: { label: '未到点', tip: '未到截点', pill: 'warn', dot: 'wait' },
     ready: { label: '已就绪', tip: '已就绪，可生成', pill: 'ok', dot: 'ready' },
     running: { label: '取数中', tip: '取数中', pill: 'warn', dot: 'wait' },
-    done: { label: '已生成', tip: '已生成', pill: 'ok', dot: 'done' },
-    error: { label: '出错', tip: '出错，点开看原因', pill: 'bad', dot: 'bad' }
+    /* 「已生成」改叫「已校验」：这一版出稿与校验是同一轮完成的，
+       两个词说的是同一个时刻，留一个就够；而"校验过没有"才是要看的那件事。
+       这一行也只有这个状态能点开，里面是逐条校验结果。 */
+    done: { label: '已校验', tip: '已校验，查看明细', pill: 'ok', dot: 'done' },
+    error: { label: '出错了', tip: '出错了，点开看原因', pill: 'bad', dot: 'bad' }
   };
 
   /**
@@ -111,10 +114,14 @@
       '<path d="M12 17l0 .01"></path>' +
       '<path d="M12 13.5a1.5 1.5 0 0 1 1 -1.5a2.6 2.6 0 1 0 -3 -4"></path>'),
     back: icon('<path d="M15 6l-6 6l6 6"></path>'),
-    /* 刷新：标题栏主按钮。动作是重新取数并重新成稿，
-       绕圈箭头比"生成"两个字更短，也不占标题栏高度。 */
+    /* 刷新：绕圈箭头。标题栏主按钮已改用放大镜（见下），
+       这个仍留给"重新拉云端配置"一类真正是刷新的地方。 */
     refresh: icon('<path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4"></path>' +
       '<path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"></path>'),
+    /* 查询：标题栏主按钮。按条件时间取数并成文，动作就是"查一次"，
+       放大镜比绕圈箭头更贴近这个词，也不会被理解成"刷新页面"。 */
+    search: icon('<path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"></path>' +
+      '<path d="M21 21l-6 -6"></path>'),
     minus: icon('<path d="M5 12l14 0"></path>'),
     plus: icon('<path d="M12 5l0 14"></path><path d="M5 12l14 0"></path>'),
     /* ── 编辑器段落操作：上移 / 下移 / 删掉这一段 ── */

@@ -4,7 +4,7 @@
 
 **浏览器辅助工具：从业务页面整理可视化数据，按模板成文、逐项校验**
 
-[![version](https://img.shields.io/badge/version-1.11.0-2f6fed?style=flat-square)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-1.11.1-2f6fed?style=flat-square)](CHANGELOG.md)
 [![manifest](https://img.shields.io/badge/manifest-v3-34a853?style=flat-square)](manifest.json)
 [![chrome](https://img.shields.io/badge/Chrome-111%2B-4285f4?style=flat-square&logo=googlechrome&logoColor=white)](https://www.google.com/chrome/)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square)](LICENSE)
@@ -102,7 +102,7 @@ Chrome / Edge 扩展（Manifest V3）· 零构建 · 零依赖 · 不经过第�
 ## 使用流程
 
 ```
-打开页面  →  点击导航入口  →  点击标题栏刷新
+打开页面  →  点击导航入口  →  点击标题栏查询
                               ↓
                     查看校验是否全部通过  →  复制 / 导出
 ```
@@ -117,7 +117,7 @@ Chrome / Edge 扩展（Manifest V3）· 零构建 · 零依赖 · 不经过第�
 ## 成文与校验口径
 
 **时间基准。** 默认以每日固定时刻为界，只取最近一个已结算周期：
-昨日该时刻 → 今日该时刻前一秒。右端取基准时间前一秒，两个周期才不重不漏。
+昨日该时刻 → 今日该时刻前一秒。右端取条件时间前一秒，两个周期才不重不漏。
 未到点显示「未到点」，此时生成取上一整天。
 点面板顶部那一行可改为任意时刻（年月日时分秒），正文中的时间表述随之变化；点「跟随每天」回到默认。
 
@@ -125,7 +125,7 @@ Chrome / Edge 扩展（Manifest V3）· 零构建 · 零依赖 · 不经过第�
 
 - 特定年份 → 取内置月度表的**补录前**数据。该年曾被事后补录，全年总数比当时报出去的高出一截；
   用补录后的数比今年会常年偏低。表可覆盖时不查远端。
-- 其它年份 → 去年同一窗口实查（去年窗口 = 今年窗口整体前推一年），分母跟随基准时间。
+- 其它年份 → 去年同一窗口实查（去年窗口 = 今年窗口整体前推一年），分母跟随条件时间。
 - 两边均取不到时正文写「同比x」，程序不猜。
 
 **取数口径。** 总量取明细条数（不取页面上的计数字段）；数值指标取明细求和；
@@ -180,8 +180,8 @@ Chrome / Edge 扩展（Manifest V3）· 零构建 · 零依赖 · 不经过第�
 ## 版本规范
 
 遵循[语义化版本](https://semver.org/lang/zh-CN/)，格式为 `主版本.次版本.修订号`。
-Git tag 与发布标题写作 `v1.11.0`，其中 `v` 仅为标签前缀，不属于版本号；
-`manifest.json` 内始终为裸版本号 `1.11.0`。
+Git tag 与发布标题写作 `v1.11.1`，其中 `v` 仅为标签前缀，不属于版本号；
+`manifest.json` 内始终为裸版本号 `1.11.1`。
 
 规范要求「先定义公共 API」。本扩展的对外接口只有四项：
 

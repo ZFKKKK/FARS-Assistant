@@ -102,14 +102,15 @@
       cache = checks;
       sec.hidden = false;
       const bad = summary.failed;
-      /* 原来这里挂一个 ✓/! 的圆点。圆点是图标，而这一行说的是"几项待核"，
-         图标只是把同一句话又说一遍；换成标题左侧一道竖条，颜色说状态、
-         字还是字——一行里只留一种表达方式。 */
+      /* 这一行说的是"几项待核"，图标只是把同一句话又说一遍；
+         状态由标题栏那颗圆点的颜色说，字还是字。 */
       sec.dataset.tone = bad ? 'bad' : 'ok';
-      /* 标题行只剩两样东西：一个说状态，一个说数量。
-         "全部通过 / 项待核"这些字撤掉了——绿勾与橙叹号已经把状态说完，
-         再配一句"全部通过"是同一件事说两遍；取数时刻退进 title，
-         核稿时要看就悬停，不占一行常驻的宽度。 */
+      /* 折叠按钮回落的颜色也要跟着换：它就是标题栏那行状态，
+         绿/橙说的正是"全部通过 / 有几项待核"。 */
+      tog.dataset.tone = bad ? 'bad' : 'ok';
+      /* 下拉里三样东西：一个说状态，一个说数量，一个筛选口径。
+         "全部通过 / 项待核"这些字撤掉了——图标与数字已经说完，
+         再配一句是同一件事说两遍；取数时刻退进 title。 */
       if (ic) ic.innerHTML = bad ? CK_ICON.warn : CK_ICON.ok;
       rt.textContent = (bad ? bad : summary.total) + ' 项';
       rt.className = 'rt ' + (bad ? 'bad' : 'ok');
@@ -119,8 +120,9 @@
         (summary.at ? ` · 取数 ${summary.at}` : '');
       mode = bad ? 'issue' : 'all';
       syncSeg();
-      /* 全部通过就收起列表，只留一行摘要；有问题才展开 */
-      setOpen(!!bad);
+      /* 结果到了也**不自动展开**：这一层是下拉，常驻展开就又是占版面的一行。
+         要看得自己点状态那一行。 */
+      setOpen(false);
       draw();
     }
 
@@ -136,7 +138,12 @@
       setOpen(false);
     }
 
-    const toggle = () => setOpen(!open);
+    /* 只有「已校验」那一行点得开：其余状态的 aria-disabled 是 true，
+       点了什么都不发生——不弹提示、不闪一下，状态本身已经说明现在没东西可看。 */
+    const toggle = () => {
+      if (tog.getAttribute('aria-disabled') === 'true') return;
+      setOpen(!open);
+    };
 
     /* ── 事件 ─────────────────────────────────────────────────
        三处：整栏折叠、分段器（只看问题 / 全部）、列表里的一行。
@@ -144,8 +151,6 @@
     tog.addEventListener('click', toggle);
     segBtns().forEach(btn => {
       btn.addEventListener('click', () => {
-        /* 收起状态下筛选框仍然在，点了就得有反应——先展开再切 */
-        if (!open) setOpen(true);
         if (btn.classList.contains('on')) return;
         mode = btn.dataset.mode;
         syncSeg();
