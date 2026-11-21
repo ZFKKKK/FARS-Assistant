@@ -28,38 +28,43 @@
    * 七态。label=面板胶囊与状态栏共用的**唯一短名**（三字以内），
    * tip=入口的原生提示（长句，允许与短名不同说法），pill=胶囊配色，dot=状态点色。
    *
-   * why 两处共用一个 label：以前胶囊写「未登录」、状态栏写「请登录」，
-   * 同一件事两个词，文档里又是第三种写法。短名只能有一份，长句才分场合。
+   * why 两处共用一个 label：同一个状态曾经一处写「未登录」、另一处写「请登录」，
+   * 文档里又是第三种写法。短名只能有一份，长句才分场合。
    * 「未到点」有两个 tip 不是笔误：一个是"时间还没到"，一个是"过了点但取上一周期"，
    * 短名相同、原因不同——原因本来就该由 tip 说。
    */
   const UI_STATE = {
-    checking: { label: '检测中', tip: '检测中', pill: '', dot: 'mute' },
-    nologin: { label: '请登录', tip: '未登录，点开看提示', pill: 'warn', dot: 'mute' },
-    pending: { label: '未到点', tip: '未到截点', pill: 'warn', dot: 'wait' },
-    ready: { label: '已就绪', tip: '已就绪，可生成', pill: 'ok', dot: 'ready' },
-    running: { label: '取数中', tip: '取数中', pill: 'warn', dot: 'wait' },
+    /* tone 决定标题栏那颗圈的颜色与圈里画什么，见 panel.js 的 ST_ICO：
+       绿 = 已校验、黄 = 走不通或还没到点、红 = 出错、灰 = 正在进行。
+       'wait' 与其它语义一起收进这四种，不再单独给一个色。 */
+    checking: { label: '检测中', tip: '检测中', tone: '' },
+    nologin: { label: '未登录', tip: '未登录，点开看提示', tone: 'warn' },
+    pending: { label: '未到点', tip: '未到条件时间', tone: 'warn' },
+    ready: { label: '已就绪', tip: '已就绪，可查询', tone: 'ok' },
+    running: { label: '查询中', tip: '查询中', tone: 'run' },
     /* 「已生成」改叫「已校验」：这一版出稿与校验是同一轮完成的，
        两个词说的是同一个时刻，留一个就够；而"校验过没有"才是要看的那件事。
        这一行也只有这个状态能点开，里面是逐条校验结果。 */
-    done: { label: '已校验', tip: '已校验，查看明细', pill: 'ok', dot: 'done' },
-    error: { label: '出错了', tip: '出错了，点开看原因', pill: 'bad', dot: 'bad' }
+    done: { label: '已校验', tip: '已校验，查看明细', tone: 'ok' },
+    error: { label: '出错了', tip: '出错了，点开看原因', tone: 'bad' }
   };
 
   /**
    * 灯色只给语义名，色号由 panel.css 的 --ht-dot-* 决定：
    * JS 里写 #D97706 会让同一块颜色有两份真源（改主题要改两处）。
    *
-   * 「未登录」用灰不用琥珀：它不是一个"即将开始"的等待，而是"这条路现在走不了"，
-   * 与「未到点」的等不是一回事。使用说明里那张灯色表写的是「灰 + 图标变淡」，
-   * CSS 也确实在 s-nologin 上把图标压到 48%——灯色跟着对齐，文档与界面才不会两说。
+   * 标题栏不再画一颗实心圆点，改画「圆圈 + 圈内符号」，
+   * 与数据校验那一行的图标同形：对勾=通过、叹号=待核或走不通、叉=出错。
+   * 圆点在缩小到 7px 时只能说"有没有"，说不出"是什么"，而这颗圈要替
+   * 三个字分担一部分语义。颜色仍走这一张表。
    */
   const DOT_VAR = d => ({
     mute: 'var(--ht-gray-400)',
     wait: 'var(--ht-wa-b)',
     ready: 'var(--ht-brand-600)',
     done: 'var(--ht-ok-b)',
-    bad: 'var(--ht-ba-b)'
+    bad: 'var(--ht-ba-b)',
+    run: 'var(--ht-brand-600)'
   })[d] || 'var(--ht-gray-400)';
 
 
@@ -146,6 +151,15 @@
       '<path d="M12 16h.01"></path>'),
     ckBad: icon('<path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"></path>' +
       '<path d="M10 10l4 4m0 -4l-4 4"></path>'),
+    /* 圈内感叹号：标题栏「未登录 / 未到点」与「出错了」共用这一个形，
+       只换颜色（黄 / 红）。同一个符号表达"这一步走不通"，
+       红黄之外不再另画一个叉——形状多一种，就要多记一种。 */
+    ckAlert: icon('<path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"></path>' +
+      '<path d="M12 7.6v5"></path><path d="M12 16.2h.01"></path>'),
+    /* 圈内三点：进行中（检测中 / 查询中）。既不是通过也不是问题，
+       所以圈里不画对错，只画"还在走"。 */
+    ckDots: icon('<path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"></path>' +
+      '<path d="M8.6 12h.01"></path><path d="M12 12h.01"></path><path d="M15.4 12h.01"></path>'),
     ckNote: icon('<path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"></path>' +
       '<path d="M12 9h.01"></path>' +
       '<path d="M11 12h1v4h1"></path>'),

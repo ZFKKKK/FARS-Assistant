@@ -24,15 +24,15 @@
  *   1. 标题栏：左「你好，XX ▾」（切用户）＋ 刷新/复制/导出/设置/问答/关闭六个同规格图标按钮
  *   2. 进度线：紧贴标题栏下边缘的 2px 轨道。所有加载进度都走它，按钮自己**不画**进度
  *   3. 主体：基准时间 → 数据校验（可折叠）→ 分段文字（可折叠）
- *   4. 状态栏：左边三个字说状态（未到点/取数中/已校验），明细与请求数退进 title。
+ *   4. 状态栏：左边三个字说状态（未到点/查询中/已校验），明细与请求数退进 title。
  *      到截点的倒计时 0.19 已撤——截点写在主体的「基准时间」里，说一遍就够
  *
  * 交互约定
  *   · 按钮只有两态：可用 / 置灰。置灰**仍可点**，点一下就在这个按钮下方浮出四个字
  *     （请先登录 / 正在取数 / 请稍候），1.6 秒自己消失——不弹框、不做全局固定位置
- *   · 取数中把刷新按钮直接置灰，防止重复点；取数结束自动恢复
+ *   · 查询中把查询按钮直接置灰，防止重复点；取数结束自动恢复
  *   · 关闭只有三个出口：× / Esc / 再点顶部「数据」；另外「点面板外空白处」按
- *     设置里的 closeOnOutside 决定要不要生效（默认开，取数中不响应）
+ *     设置里的 closeOnOutside 决定要不要生效（默认开，查询中不响应）
  *
  * 专注（Focus，不是浮窗）
  *   每段标题行右侧只有一个按钮。点它，**面板里其他段落原地收起**，只剩这一段并放大，
@@ -58,12 +58,12 @@
   const PANEL_HTML = `
     <div id="ht-panel" role="dialog" aria-label="简报助手" tabindex="-1" inert>
       <div class="ht-head" id="ht-head">
-        <!-- 标题栏只留两样：左边一颗圆点加三个字说状态，右边一个查询加三个图标。
+        <!-- 标题栏只留两样：左边一个圆圈图标加三个字说状态，右边一个查询加三个图标。
              产品名与版本号撤掉了——面板是从站点导航点进来的，名字已经写在入口上；
              版本号在设置页与更新提示里，占在这里只会把动作挤向两边。 -->
         <button class="stb" id="ht-st" type="button" aria-disabled="true"
                 aria-expanded="false" aria-controls="ht-ckpop">
-          <i class="dt" id="ht-sti" aria-hidden="true"></i><b id="ht-stb">检测中</b><i class="ht-sts" id="ht-sts" hidden></i>
+          <i class="dt" id="ht-sti" aria-hidden="true">${HT.ICON.ckDots}</i><b id="ht-stb">检测中</b><i class="ht-sts" id="ht-sts" hidden></i>
         </button>
         <span class="ht-sp"></span>
         <button class="ht-ico ht-gen" id="ht-gen" type="button" title="按条件时间取数并成文"
@@ -180,6 +180,7 @@
     const ckRt = $('ht-ckrt');
     const hintEl = $('ht-hint');
     const stEl = $('ht-st');
+    const stI = $('ht-sti');
     const stB = $('ht-stb');
     const stSess = $('ht-sts');
     const btnGen = $('ht-gen');
@@ -236,20 +237,30 @@
     let setOpen = false;
 
     /* ── 底部状态栏 ───────────────────────────────────────── */
-    /* 左边**只允许三个字**（检测中/请登录/未到点/已就绪/取数中/已校验/出错了），
+    /* 左边**只允许三个字**（检测中/未登录/未到点/已就绪/查询中/已校验/出错了），
        三个字是扫一眼就能抓住的长度；取数明细这类补充信息一律进 title，
        不再在右边挂一串小字——那串小字会随进度每秒抖动，比状态本身还抢眼。 */
+    /* 圈里画什么，只由 tone 决定，与三个字并行说同一件事：
+       绿圈对勾 = 已校验 / 已就绪，黄圈叹号 = 未登录 / 未到点，
+       红圈叹号 = 出错了，灰圈三点 = 检测中 / 查询中。
+       颜色走 panel.css 的 .stb.ok / .warn / .bad / .run，这里只挑形状。 */
+    function stIcon(tone) {
+      if (tone === 'ok') return HT.ICON.ckOk;
+      if (tone === 'warn' || tone === 'bad') return HT.ICON.ckAlert;
+      return HT.ICON.ckDots;
+    }
     let footTip = '';
     function setFoot(label, tone, tip) {
       stB.textContent = label || '';
       stEl.className = 'stb' + (tone ? ' ' + tone : '');
+      stI.innerHTML = stIcon(tone);
       /* 只有「已校验」那一行点得开：校验结果还挂在它下面。
          其余状态把 aria-disabled 置上，既拦住点击，也让样式退成不可点。 */
       stEl.setAttribute('aria-disabled', state === 'done' ? 'false' : 'true');
       footTip = tip || label || '';
       stEl.title = footTip;
       /* 状态字一换，后面的小尾巴（未同步 / 能不能点）也要跟着重算：
-         从「已就绪」翻到「请登录」时，尾巴若还挂着上一条的「未同步」，两句话打架。 */
+         从「已就绪」翻到「未登录」时，尾巴若还挂着上一条的「未同步」，两句话打架。 */
       paintSess();
     }
 
@@ -349,7 +360,7 @@
 
     /* 短名只有一份：dom.js 的 UI_STATE[态].label。
        这里只补「为什么」与灯色，不再各写一个词——以前胶囊「未登录」、
-       状态栏「请登录」，同一个人在两处看到两种说法。 */
+       状态栏「未登录」，同一个人在两处看到两种说法。 */
     const SN = k => (STATE[k] && STATE[k].label) || '';
 
     function setState(s) {
@@ -362,13 +373,14 @@
          留在屏上会被当成这一轮的。 */
       if (state !== 'done' && CK) CK.hide();
       if (state === 'checking') setFoot(SN('checking'), '');
-      else if (state === 'nologin') setFoot(SN('nologin'), 'warn', '请先登录业务系统，登录后自动启用');
-      /* 没到条件时间不是错误：按钮照样能取上一周期，只是取的不是今天 */
+      else if (state === 'nologin') setFoot(SN('nologin'), 'warn', '未登录，登录后自动启用');
+      /* 没到条件时间不是错误：按钮照样能取上一周期，只是取的不是今天。
+         所以是黄圈叹号，不是红圈——红只留给真的出错。 */
       else if (state === 'pending' && cfg && cfg.baseAt)
-        setFoot(SN('pending'), '', '这个条件时间还没到，取数会拿不到数据');
-      else if (state === 'pending') setFoot(SN('pending'), '', '未到条件时间，现在查询取的是上一周期');
-      else if (state === 'ready') setFoot(SN('ready'), '', '可以取数生成');
-      else if (state === 'running') setFoot(SN('running'), 'run', '正在取数…');
+        setFoot(SN('pending'), 'warn', '这个条件时间还没到，取数会拿不到数据');
+      else if (state === 'pending') setFoot(SN('pending'), 'warn', '未到条件时间，现在查询取的是上一周期');
+      else if (state === 'ready') setFoot(SN('ready'), 'ok', '已经过了条件时间，可以查询');
+      else if (state === 'running') setFoot(SN('running'), 'run', '正在查询…');
       else if (state === 'done') setFoot(SN('done'), 'ok');
       /* 这一条只是占位：真正的原因由调用方 catch 里的 setFoot(errInfo(e).card.foot…) 覆盖，
          同一帧内完成，界面上看不到「出错」。不在这里写分类文案——
@@ -732,7 +744,7 @@
        只有两种情况出字：
 
          1. 页面里读不到票，或取数真被拒（401/403、响应不是 JSON）——
-            状态字转「请登录」，整块状态可点，点了开新标签去登录，
+            状态字转「未登录」，整块状态可点，点了开新标签去登录，
             原标签一个字不动，登录完这一轮自己接着跑（pendingRun）；
          2. 云端配置从没同步成功——那是另一件事，排在票据之后。
 
@@ -996,7 +1008,7 @@
 
     /* ── 校验栏（ui/checks.js）───────────────────────────────
        列表怎么画、只看问题还是全看、展开还是收起，都在那边；
-       面板只负责"结果来了就 render、换人了就 clear、取数中先 hide"。
+       面板只负责"结果来了就 render、换人了就 clear、查询中先 hide"。
        点某一行的「?」由这里转给问答浮层（校验栏不知道该跳哪一条）。
        ─────────────────────────────────────────────────────── */
     CK = HT.mountChecks({
@@ -1214,7 +1226,7 @@
 
     async function generate() {
       busy = true;
-      refreshGates();          // 取数中：生成按钮直接置灰，进度只走标题栏那条线
+      refreshGates();          // 查询中：生成按钮直接置灰，进度只走标题栏那条线
       F.close();
       closeSettings(false);
       S.exitFocus();
@@ -1313,7 +1325,7 @@
 
     /* 状态本身是登录入口：没票 / 票被拒 / 快到期时点它就去站点登录
        （`is-act` 由 paintSess 加，平时不可点、光标也不变）。
-       不另设一颗按钮——标题栏这一行已经没有空位，而「请登录」本身就是那句话。 */
+       不另设一颗按钮——标题栏这一行已经没有空位，而「未登录」本身就是那句话。 */
     stEl.addEventListener('click', () => {
       if (!stEl.classList.contains('is-act')) return;
       sessGo(stEl);
@@ -1356,11 +1368,11 @@
        ① 设置里 closeOnOutside 开着（默认开；关掉后只认右上角 × 和 Esc）
        ② 点的不在面板里、也不在入口上 —— pointerdown 先于 click 到达 document，
           漏掉面板就会变成"点任何按钮都把面板关掉，然后操作打在隐藏面板上"
-       ③ 不在取数中——**这一条去掉了**。
+       ③ 不在查询中——**这一条去掉了**。
 
        为什么去掉 ③：取数不会因为面板收起而中断，它本来就在后台跑完、
        把结果写进 outBox，人再打开就能看到；状态栏里那三个字也还在。
-       留着它反而制造了一个看不见的坑：屏幕上显示「取数中」的那几分钟里，
+       留着它反而制造了一个看不见的坑：屏幕上显示「查询中」的那几分钟里，
        点外面一点反应都没有，而设置里「点面板外关闭」明明是开着的——
        用户只会认为这个开关坏了。要打断取数有它自己的入口，不该靠"点了没反应"。 */
     function canCloseOutside() {
@@ -1563,7 +1575,7 @@
         const info = HT.errInfo(e);
         hint(info.card.tip || '导出失败', btnExp);
         /* 与取数同一套判法：只有真被拒（401/403、响应不是文件）才算票没了，
-           状态字转「请登录」，点它去登录。票面时间过期不在此列。 */
+           状态字转「未登录」，点它去登录。票面时间过期不在此列。 */
         if (info.kind === 'AUTH') { authDead = true; setState('nologin'); paintSess(); }
       } finally {
         btnExp.removeAttribute('aria-disabled');
@@ -1705,7 +1717,7 @@
           if (ok && (state === 'nologin' || state === 'checking')) probeLogin();
           else if (!ok && (state === 'ready' || state === 'pending')) setState('nologin');
         }
-        paintSess();      // 剩几分钟与忙不忙无关，取数中也要看得到
+        paintSess();      // 剩几分钟与忙不忙无关，查询中也要看得到
       } finally {
         /* 关着时降到和截点同一个节奏：灯色晚 30 秒变，没人看得出来；
            而每 2.5 秒读一次存储、跨一次扩展上下文，整天开着就是白耗。 */
@@ -1742,7 +1754,7 @@
       setFoot,
       setBar,
       version: META.version,
-      /** 调试/预览用：停在取数中的某个进度 */
+      /** 调试/预览用：停在查询中的某个进度 */
       debugBusy: (i, n, label) => {
         busy = true;
         setState('running');

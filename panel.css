@@ -1605,26 +1605,39 @@
   cursor: default;
   transition: background-color var(--ht-d-press) ease, color var(--ht-d-press) ease;
 }
+/* 圈里画对勾 / 叹号 / 三点，形与数据校验那一行同源，颜色由下面四个语义类给。
+   直径取 14px：与 13px 的校验图标同档，放大了会在标题栏里比三个字还重。 */
 .stb .dt {
   flex: 0 0 auto;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: .85;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+}
+.stb .dt svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .stb b {
   flex: 0 0 auto;
   font-weight: var(--ht-w-bold);
   font-size: var(--ht-t2);
   letter-spacing: var(--ht-ls-none);
-  color: inherit;
+  /* 颜色只给圈：三个字是读数，染色会让"出错了"变成红字标题，
+     在一屏黑字里比正文还抢眼。语义由圈承担，字保持墨色。 */
+  color: var(--ht-ink-2);
 }
-/* 三种语义色：绿 = 已校验、橙 = 待核 / 未到点、蓝 = 取数中；其余是灰 */
+/* 绿 = 已校验 / 已就绪，黄 = 未登录 / 未到点，红 = 出错了，灰 = 进行中。
+   红黄两档都画同一个叹号，只换颜色——形状多一种就多记一种。 */
 .stb.ok { color: var(--ht-ok); }
 .stb.warn { color: var(--ht-wa); }
 .stb.bad { color: var(--ht-ba); }
-.stb.run { color: var(--ht-ac); }
+.stb.run { color: var(--ht-ink-3); }
 /* 只有这一种状态可点：悬停给一层底，光标变手 */
 .stb[aria-disabled="false"] { cursor: pointer; }
 .stb[aria-disabled="false"]:hover { background: var(--ht-bg-1); }
