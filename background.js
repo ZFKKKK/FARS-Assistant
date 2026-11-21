@@ -619,6 +619,28 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || !msg.type) return;
   if (msg.type === 'openOptions') { chrome.runtime.openOptionsPage(); return; }
 
+  /* 在**页面上下文**里跑一段扩展内的脚本（MAIN world）。
+     统计报表那张 xlsx 是网页前端那个导出模块拼的（见 page/rep.js 开头），
+     而内容脚本属于扩展上下文，MV3 不允许它 import 站点资源——只能由这里注入。
+     只注入本扩展包内的文件，不接受调用方传地址：这条通道不能变成任意脚本执行。 */
+  if (msg.type === 'pageInject') {
+    const tabId = sender.tab && sender.tab.id;
+    if (!tabId) { sendResponse({ ok: false, msg: '没有可注入的页面' }); return; }
+    try {
+      chrome.scripting.executeScript({
+        target: { tabId: tabId },
+        world: 'MAIN',
+        files: ['page/rep.js']
+      }).then(
+        () => sendResponse({ ok: true }),
+        e => sendResponse({ ok: false, msg: String((e && e.message) || e) })
+      );
+    } catch (e) {
+      sendResponse({ ok: false, msg: String((e && e.message) || e) });
+    }
+    return true;    // 异步回应
+  }
+
   /* 版本检查只能在这里发。
      content script 的 fetch 用的是页面 origin，会被目标站的 connect-src CSP 拦掉，
      而且失败信息只是一句 TypeError: Failed to fetch —— 在面板里点"检查更新"会

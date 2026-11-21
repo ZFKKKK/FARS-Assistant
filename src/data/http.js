@@ -752,8 +752,141 @@
     return out;
   }
 
+  /**
+   * 导出统计报表——「综合查询 → 查火灾 → 生成报表 → 导出」那张分原因分等级表。
+   *
+   * 与 fetchReportCross 同一条接口、同一套判法，差别只在模板与用途：那边只读
+   * 「火灾概况」一列做互校，这边整张表都要（表头、合并区、左对齐列）。
+   *
+   * **文件不由服务端生成**（这一张是网页前端拼的），所以这里只把表格结构要回来，
+   * xlsx 交给页面自己的导出模块——不自己拼表，页面改表样扩展不用跟着改。
+   */
+  async function fetchReportStat(win) {
+    const t1 = HT.fmtTime(win.s), t2 = HT.fmtTime(win.e);
+    const body = HT.reportBody(HT.REPORT_STAT, t1, t2,
+      '分原因分等级火灾情况统计表(' + HT.cnFullDay(win.s) + '-' + HT.cnFullDay(win.e) + ')');
+    let j = null;
+    try {
+      const r = await request(API_REPORT_GEN, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', token: token() },
+        credentials: 'include',
+        body: JSON.stringify(body)
+      }, REPORT_TIMEOUT);
+      try { j = await r.json(); } catch (e) { j = null; }
+      /* 与 fetchReport / fetchDetail / fetchReportCross 同一套判法：
+         票据没了服务端回的是 200 + 登录页 HTML，不是 401。 */
+      if (!j) throw err('AUTH', '响应不是 JSON（多半已被重定向到登录页）');
+      const code = String(j.code || '');
+      if (code === '401' || code === '403' || code === '-1') {
+        throw err('AUTH', `票据被拒（${code}）`, { status: code });
+      }
+      const d = j.data;
+      if (!d || !Array.isArray(d.result) || !Array.isArray(d.head)) {
+        throw err('DATA', '报表接口没回表格结构', { status: code });
+      }
+    } catch (e) {
+      throw tagSource('导出报表', e);
+    }
+
+    const d = j.data;
+    /* 文件名优先用服务端回的 excelTitle（它可能带单位前缀，如「重庆总队…」），
+       没回才退回请求里那一份；扩展名只补一次。 */
+    let name = String(d.excelTitle || body.excelTitle || '').trim();
+    if (!/\.xlsx$/i.test(name)) name += '.xlsx';
+    return {
+      name: name,
+      head: d.head,
+      result: d.result,
+      merges: Array.isArray(d.mergeCells) ? d.mergeCells : [],
+      leftLine: Array.isArray(d.leftLine) ? d.leftLine : [],
+      rangeStartRow: d.rangeStartRow,
+      rangeStartCol: d.rangeStartCol
+    };
+  }
+
+  /**
+   * 导出火灾清单——「综合查询 → 查火灾 → 查询结果 → 导出」那张表。
+   *
+   * 这张表是**服务端**生成的（响应就是 xlsx 字节流），所以这里只做三件事：
+   * 拼表单、发请求、认住「回来的到底是不是文件」。
+   *
+   * 票据失效时服务端不给 401/403，而是 200 + 登录页 HTML——判法与
+   * fetchReport / fetchDetail / fetchReportCross 同一套。少这一句，就会把
+   * 一个登录页存成 .xlsx，人点开是一片乱码，还以为导出坏了。
+   *
+   * @param {{s:Date,e:Date}} win   导出窗口（与正文当日窗口同一段）
+   * @param {string[]} names        要导的列名，顺序即列序；空数组直接报错
+   * @returns {Promise<{name:string, bytes:ArrayBuffer}>}
+   */
+  async function fetchExport(win, names) {
+    const want = (names || []).filter(Boolean);
+    const cols = [];
+    for (let i = 0; i < want.length; i++) {
+      const k = HT.EXPORT.keyOf(want[i]);
+      if (k) cols.push([k, want[i]]);
+    }
+    /* 一列都没有就不发请求：服务端会回一张只有表头的空表，
+       那比报错更难看出问题。 */
+    if (!cols.length) throw err('DATA', '没有勾选要导出的列');
+    const header = cols.map(c => HT.EXPORT.numCols.indexOf(c[1]) >= 0
+      ? c[0] + ':' + c[1] + ':number'
+      : c[0] + ':' + c[1]).join(',');
+    /* 文件名与页面逐字一致（`火灾信息列表（YYYY.MM.DD-YYYY.MM.DD）.xlsx`）——
+       导出来的东西与手点那份同名同内容，放在一个文件夹里才分得清。 */
+    const name = '火灾信息列表（' + HT.fmtDot(win.s) + '-' + HT.fmtDot(win.e) + '）.xlsx';
+
+    const q = new URLSearchParams();
+    q.set('classfunction', HT.EXPORT.cls);
+    q.set('filename', name);
+    q.set('header', header);
+    q.set('fireType', String(HT.EXPORT.fireType));
+    q.set(DETAIL_WINDOW.warning.key, '{}');
+    q.set(DETAIL_WINDOW.dispatch.key, '{}');
+    q.set(DETAIL_WINDOW.dispatchHead.key, '{}');
+    q.set(DETAIL_WINDOW.fire.key, JSON.stringify({
+      [DETAIL_WINDOW.fire.start]: win.s.getTime(),
+      [DETAIL_WINDOW.fire.end]: win.e.getTime()
+    }));
+    q.set('dataTimeSource', '');
+    q.set('staticFlag', '1');
+    q.set('isNoDamage', HT.EXPORT.isNoDamage);
+
+    return withRetry(async () => {
+      const r = await request(API.exportExcel, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+          token: token()
+        },
+        credentials: 'include',
+        body: q.toString()
+      }, REPORT_TIMEOUT);
+      /* 先看回来的东西是什么类型，再决定怎么读：读成文本就再也读不成二进制了。
+         正常情况下是 `application/octet-stream` 或 xlsx 那一串。 */
+      const ct = String((r.headers && r.headers.get && r.headers.get('content-type')) || '');
+      if (/json|html|text/i.test(ct)) {
+        let o = null;
+        try { o = JSON.parse(await r.text()); } catch (e) { o = null; }
+        if (!o) throw err('AUTH', '响应不是文件（多半已被重定向到登录页）');
+        const code = String(o.code || '');
+        if (code === '401' || code === '403' || code === '-1') {
+          throw err('AUTH', `票据被拒（${code}）`, { status: code });
+        }
+        throw err('DATA', `导出接口返回 ${code || '空数据'}${o.msg ? ' ' + o.msg : ''}`, { status: code });
+      }
+      const bytes = await r.arrayBuffer();
+      /* xlsx 是 zip，头两字节必须是 PK。空响应、被代理换成别的东西，
+         一律当失败——宁可不给文件，也别在下载目录里留一个打不开的。 */
+      const head = new Uint8Array(bytes.slice(0, 2));
+      if (!bytes.byteLength || head[0] !== 0x50 || head[1] !== 0x4b) {
+        throw err('DATA', '导出接口没回文件');
+      }
+      return { name: name, bytes: bytes };
+    });
+  }
   Object.assign(HT, {
     API_REPORT, API_COMP, CACHE_TTL, DETAIL_LIMIT, DETAIL_MAX_PAGES,
     token, tokenLife, loginInfo, clearCache, requestCount, fetchReport, fetchDetail, fetchHead,
-    fetchReportCross, detailTruncText
+    fetchReportCross, fetchReportStat, detailTruncText, fetchExport
   });})(typeof window !== 'undefined' ? window : globalThis);

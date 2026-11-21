@@ -246,6 +246,11 @@
         （见 domain/checks.js 里那条判据），不会写出「中心城区 0 起」。
         填法：顿号分隔的短名，与平台返回的区域名对得上即可。 */
     coreTowns: '',
+    /* 导出火灾清单带哪几列：顿号分隔的列名，顺序即列序（勾掉的跳过）。
+       默认是站点「导出项选择」里初始勾的那 11 项，也就是手点导出默认得到的那张表。
+       全不勾 = 不能导出，面板会提示——不做"空就回退全部"的隐藏兜底，
+       那会让取消勾选毫无效果。 */
+    exportCols: '火灾编号、警情编号、接警时间、行政区域、警情地址、是否轻微火灾、起火场所、伤亡情况、责任区大队、填报时间、报告状态',
     focusFont: 15,                       // 专注态正文字号（12–22，面板里 A− / A+ 调）
     cooldownSec: 3,                      // 生成冷却秒数（防连点）
     closeOnOutside: true,                // 点面板外空白处收起
@@ -472,7 +477,21 @@
     cfg.yoyDeadP = numOnly(cfg.yoyDeadP);
     cfg.yoyHurtDir = cfg.yoyHurtDir === 'down' ? 'down' : 'up';
     cfg.yoyDeadDir = cfg.yoyDeadDir === 'down' ? 'down' : 'up';
+    /* 导出列按站点那张清单过一遍：云端取回、导入备份都可能带来这一版没有的列名
+       （站点删了列、或换了叫法），留着会让 header 拼出一个服务端不认的字段。
+       顺序保持用户勾的顺序，重复的只留一次。 */
+    cfg.exportCols = String(cfg.exportCols || '').split(/[、,，;；]+/).map(x => x.trim())
+      .filter((x, i, a) => x && HT.EXPORT.keyOf(x) && a.indexOf(x) === i).join('、');
     return cfg;
+  }
+
+  /**
+   * 导出列清单。配置里是顿号串，拆成数组交给取数层；顺序就是列序。
+   * 全不勾返回空数组——调用方据此提示"没有勾选导出列"，不替人做主。
+   */
+  function exportColsOf(cfg) {
+    const c = cfg || DEFAULT_CFG;
+    return String(c.exportCols || '').split(/[、,，;；]+/).map(x => x.trim()).filter(Boolean);
   }
 
   /* ── 用户档案存储 ─────────────────────────────────────── */
@@ -708,7 +727,7 @@
   Object.assign(HT, {
     META, NSEG, MAX_TPL, AUTO_KEYS, DEFAULT_TEMPLATES, DEFAULT_CFG, DEFAULT_PROFILE,
     CAS_FIRE_YOY_TEXT,
-    normAnchor, normBaseAt, normalizeCfg, normalizeSegments, normTemplates, blocksToText,
+    normAnchor, normBaseAt, normalizeCfg, normalizeSegments, normTemplates, blocksToText, exportColsOf,
     loadCfg, saveCfg,
     resetTemplates, exportCfg, importCfg, storageInfo
   });

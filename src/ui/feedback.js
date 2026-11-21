@@ -145,8 +145,7 @@
    * @param {boolean} [bom]   是否加 BOM。文本给记事本 / Excel 看时要加，
    *                          JSON 备份不能加——开头多三个字节，JSON.parse 直接报错
    */
-  HT.download = function (name, content, mime, bom) {
-    const blob = new Blob([(bom ? '\ufeff' : '') + content], { type: mime });
+  function saveBlob(name, blob) {
     const a = g.document.createElement('a');
     const url = URL.createObjectURL(blob);
     a.href = url;
@@ -155,6 +154,73 @@
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+
+  HT.download = function (name, content, mime, bom) {
+    saveBlob(name, new Blob([(bom ? '\ufeff' : '') + content], { type: mime }));
+  };
+
+  /**
+   * 存一份二进制。与 HT.download 分开：那边收字符串、还要拼 BOM，
+   * 这里收的是接口原样带回的字节（xlsx）。把字节塞进字符串再过 Blob，
+   * 会按 UTF-8 重新编码，一个字节都不对——文件打不开，还看不出哪一步错了。
+   *
+   * @param {string} name    文件名
+   * @param {ArrayBuffer|Uint8Array} bytes  字节
+   * @param {string} [mime]  类型
+   */
+  HT.saveBytes = function (name, bytes, mime) {
+    saveBlob(name, new Blob([bytes], { type: mime || 'application/octet-stream' }));
+  };
+
+  /**
+   * 让**页面自己**去生成统计报表那张 xlsx。
+   *
+   * 两段式：先请后台把 page/rep.js 注入到页面上下文（内容脚本 import 不了站点资源，
+   * 那个文件的头注写了为什么），再把表格结构递进去等它回话。文件由页面那个导出
+   * 模块自己下载，扩展这边一个字节都不碰——与手点网页导出走的是同一段代码。
+   *
+   * 超时给 30 秒：接口之外这里只多一次取模块 + 一次写文件，正常都在两秒内。
+   *
+   * @param {object} payload { title, head, result, merges, leftLine, rangeStartRow, rangeStartCol }
+   * @returns {Promise<{name:string}>}
+   */
+  HT.pageExport = function (payload) {
+    return new Promise(function (resolve, reject) {
+      let done = false;
+      let timer = null;
+      let onRes = null;
+      function fin(fn, v) {
+        if (done) return;
+        done = true;
+        g.clearTimeout(timer);
+        g.removeEventListener('ht-rep-res', onRes, false);
+        fn(v);
+      }
+      onRes = function (ev) {
+        let r = null;
+        try { r = JSON.parse(String(ev.detail || '')); } catch (e) { r = null; }
+        if (!r) return;
+        if (r.ok) fin(resolve, r);
+        else fin(reject, HT.err('DATA', r.msg || '页面导出没有完成'));
+      };
+      timer = g.setTimeout(function () {
+        fin(reject, HT.err('DATA', '页面导出超时'));
+      }, 30000);
+      g.addEventListener('ht-rep-res', onRes, false);
+
+      try {
+        g.chrome.runtime.sendMessage({ type: 'pageInject' }, function (resp) {
+          if (g.chrome.runtime.lastError || !resp || !resp.ok) {
+            fin(reject, HT.err('DATA', (resp && resp.msg) || '页面注入失败'));
+            return;
+          }
+          g.dispatchEvent(new g.CustomEvent('ht-rep-req', { detail: JSON.stringify(payload) }));
+        });
+      } catch (e) {
+        fin(reject, HT.err('DATA', '页面注入失败'));
+      }
+    });
   };
 
   /* 动作完成的回执图标在 HT.ICON（src/ui/dom.js）里：tick / bang。

@@ -62,7 +62,7 @@
              多用户档案撤掉了：同一台机器就是同一套配置，切人反而成了
              一个没人用的开关，还占着标题栏最显眼的位置。 -->
         <div class="ht-brand" id="ht-brand" title="简报助手">
-          <b>简报助手</b><span class="ht-vv" id="ht-ver">v—</span>
+          <b>简报助手</b>
         </div>
         <div class="ht-stat" id="ht-stat">
           <span class="st" id="ht-st"><i class="dt" aria-hidden="true"></i><b id="ht-stb">检测中</b><i class="ht-sts" id="ht-sts" hidden></i></span>
@@ -70,23 +70,50 @@
         <span class="ht-sp"></span>
         <button class="ht-ico ht-gen" id="ht-gen" type="button" title="重新取数并成文"
                 aria-label="生成" aria-disabled="true">${HT.ICON.refresh}</button>
-        <button class="ht-ico" id="ht-copy" type="button" title="复制全部" aria-label="复制全部文字" aria-disabled="true">${HT.ICON.copy}</button>
-        <button class="ht-ico" id="ht-exp" type="button" title="导出为 txt" aria-label="导出为 txt" aria-disabled="true">${HT.ICON.fileDown}</button>
-        <button class="ht-ico" id="ht-cfg" type="button" aria-label="打开设置">${HT.ICON.gear}</button>
-        <button class="ht-ico" id="ht-help" type="button" title="口径与常见问题" aria-label="打开口径与常见问题" aria-expanded="false">${HT.ICON.help}</button>
-        <button class="ht-ico" id="ht-close" type="button" aria-label="收起面板（Esc）">${HT.ICON.x}</button>
+        <!-- 次要功能收在右上角一组，只用图标、压到墨 4：
+             标题栏只留一个被强调的动作（刷新），其余靠位置与明度退到后面。 -->
+        <span class="ht-minor" id="ht-minor">
+          <span class="ht-vv" id="ht-ver">v—</span>
+          <button class="ht-ico ht-ico-s" id="ht-cfg" type="button" aria-label="打开设置">${HT.ICON.gear}</button>
+          <button class="ht-ico ht-ico-s" id="ht-help" type="button" title="口径与常见问题"
+                  aria-label="打开口径与常见问题" aria-expanded="false">${HT.ICON.help}</button>
+          <button class="ht-ico ht-ico-s" id="ht-close" type="button" aria-label="收起面板（Esc）">${HT.ICON.x}</button>
+        </span>
         <div class="ht-hint" id="ht-hint" role="status" aria-live="polite"></div>
+      </div>
+      <!-- 两份表共用一个 ⇩。都有人要，但都不常用，不值得再占一个图标位。 -->
+      <div class="ht-menu" id="ht-expmenu" role="menu" aria-label="导出" hidden>
+        <button type="button" role="menuitem" data-act="list">
+          <span>导出火灾清单</span><b>明细表 · 一行一起火灾</b>
+        </button>
+        <button type="button" role="menuitem" data-act="stat">
+          <span>导出统计报表</span><b>分原因分等级 · 一张汇总表</b>
+        </button>
       </div>
       <div class="ht-hline" id="ht-hline"><i class="ht-hbar" id="ht-bar"></i></div>
       <div class="ht-body">
-        <dl class="ht-range" id="ht-range"></dl>
+        <!-- 时间两行 + 高频动作一组。左边只说"取哪一段"：基准是这一刻该结的那一笔，
+             查询是这一轮实际取到的；没过点时两行差一天，不用一句话再解释一遍。
+             右边是拿走成品的两个动作，图标加一个动词，其余留给悬停。 -->
+        <div class="ht-meta">
+          <dl class="ht-range" id="ht-range"></dl>
+          <div class="ht-acts">
+            <button class="ht-act" id="ht-copy" type="button" title="复制全部" aria-label="复制全部文字"
+                    aria-disabled="true">${HT.ICON.copy}<span>复制</span></button>
+            <button class="ht-act" id="ht-exp" type="button" title="导出报表" aria-label="导出报表"
+                    aria-haspopup="menu" aria-expanded="false" aria-disabled="true">${HT.ICON.fileDown}<span>导出</span></button>
+          </div>
+        </div>
+        <!-- 标题行只留状态与项数：图标说状态（绿通过 / 橙待核），数字说多少。
+             「仅问题 / 全部」进展开区——收起时没有列表可筛，留着只是噪音。 -->
         <div class="ht-ckbar" id="ht-cksec" hidden>
           <button class="ht-cktog" id="ht-cktog" type="button" aria-expanded="false" aria-controls="ht-checks">
-            <i class="bar" aria-hidden="true"></i>
-            <b>数据校验</b>
-            <span class="rt" id="ht-ckrt"></span>
+            <em class="ic" id="ht-ckic" aria-hidden="true"></em>
+            <b class="rt" id="ht-ckrt"></b>
             <span class="car" aria-hidden="true">▾</span>
           </button>
+        </div>
+        <div class="ht-cksub">
           <span class="ht-seg" id="ht-ckseg" role="group" aria-label="校验显示范围">
             <button type="button" data-mode="issue">仅问题</button>
             <button type="button" data-mode="all" class="on">全部</button>
@@ -140,8 +167,8 @@
        TypeError。弹出点由 nav.js 兜住——那边会把入口置为不可用并记一条 UI-MOUNT，
        而不是让整个扩展一起白。 */
     const NEED = ['ht-panel', 'ht-ver', 'ht-range', 'ht-hline', 'ht-bar', 'ht-out',
-      'ht-cksec', 'ht-cktog', 'ht-checks', 'ht-ckrt', 'ht-hint', 'ht-st', 'ht-stb', 'ht-sts',
-      'ht-gen', 'ht-copy', 'ht-exp', 'ht-faq', 'ht-fqinput', 'ht-fqnav', 'ht-fqlist', 'ht-fqcnt',
+      'ht-cksec', 'ht-cktog', 'ht-ckic', 'ht-checks', 'ht-ckrt', 'ht-hint', 'ht-st', 'ht-stb', 'ht-sts',
+      'ht-gen', 'ht-copy', 'ht-exp', 'ht-expmenu', 'ht-faq', 'ht-fqinput', 'ht-fqnav', 'ht-fqlist', 'ht-fqcnt',
       'ht-help', 'ht-set', 'ht-setview', 'ht-cfg', 'ht-close'];
     const miss = NEED.filter(id => !$(id));
     if (miss.length) throw new Error('面板缺少节点：' + miss.join('、'));
@@ -283,10 +310,9 @@
     function refreshEmpty() {
       const sp = outBox.querySelector('.ht-empty span');
       if (!sp || outBox.querySelector('.ht-item')) return;
-      const a = (cfg && cfg.anchor) || '18:00';
-      /* 手填了基准时间就不存在"取上一周期"这回事——取的就是他填的那一段 */
-      const waiting = state === 'pending' && !(cfg && cfg.baseAt);
-      sp.textContent = waiting ? `未到 ${a}，点刷新取上一周期` : '点刷新图标取数并成文';
+      /* 空态只说下一步做什么。"未到点、取的是上一周期"这件事不用再写一遍——
+         顶上两行时间（基准 21 日 18 时 / 查询 20 日 18 时）已经把差异摆在明面上。 */
+      sp.textContent = '点刷新取数成文';
     }
 
     /* ── 状态 ─────────────────────────────────────────────── */
@@ -300,16 +326,25 @@
       return false;
     };
 
+    /* 复制与导出的可用条件有两条：这一稿有字，且这一稿的校验是过的。
+       校验没过就置灰——这一版的口径是"核对完再拿走"，不是"先拿走、文末附一句"。
+       理由放在 title 里：悬停能看到"几项待核"，不必点一下再换一句提示。 */
+    const TIP_COPY = btnCopy.title;
+    const TIP_EXP = btnExp.title;
     function refreshGates() {
       const g1 = canGen();
       btnGen.classList.toggle('is-off', !g1);
       btnGen.setAttribute('aria-disabled', g1 ? 'false' : 'true');
-      const g2 = hasText();
+      const has = hasText();
+      const bad = (lastRun && lastRun.summary && lastRun.summary.failed) || 0;
+      const g2 = has && !bad;
       [btnCopy, btnExp].forEach(b => {
         b.classList.toggle('is-off', !g2);
         b.setAttribute('aria-disabled', g2 ? 'false' : 'true');
+        b.title = !has ? '生成一次后才能用' : (bad ? `${bad} 项待核，核对后再用` : (b === btnCopy ? TIP_COPY : TIP_EXP));
       });
     }
+    const gated = () => !hasText() || !!(lastRun && lastRun.summary && lastRun.summary.failed);
 
     /* 短名只有一份：dom.js 的 UI_STATE[态].label。
        这里只补「为什么」与灯色，不再各写一个词——以前胶囊「未登录」、
@@ -850,23 +885,28 @@
         return;
       }
       rangeBox.classList.remove('is-edit');
-      /* 只有「基准时间」一行。票据状态挂到标题栏的状态字后面（`#ht-sts`），
-         不再在这里占第二行：两行一出现，整块就长高一行，正在写的字跟着往下跳；
-         而且"票还剩几分钟"跟"取的是哪一段"本来不是一类信息。 */
-      rangeBox.innerHTML = '<dt>基准时间</dt>' +
-        `<dd title="${esc(W.dayRange)}">` +
+      /* 两行并排：基准是这一刻"该结的那一笔"，查询是这一轮"实际取到的"。
+         没过点时它们差一天——这件事原来靠状态栏一句话解释，现在两行数字自己说。
+         标签宽度由 CSS 钉死，两行才一长一短也不挪位。 */
+      rangeBox.innerHTML =
+        '<div class="rw"><dt>基准时间</dt><dd>' +
         `<button type="button" id="ht-base" class="ht-base${W.explicit ? ' is-set' : ''}"` +
         ' title="点这里改：取数截至这一刻">' +
-        `${esc(W.baseText)}<i aria-hidden="true">▾</i></button></dd>`;
+        `${esc(W.targetText)}<i aria-hidden="true">▾</i></button></dd></div>` +
+        '<div class="rw"><dt>查询时间</dt><dd>' +
+        `<span class="q" title="${esc(W.dayRange)}">${esc(W.queryText)}</span></dd></div>`;
       paintSess();
     }
 
-    /** 展开编辑：原地把这一行换成输入框，不弹浮层（面板窄，浮层容易压住正文） */
+    /** 展开编辑：原地把这一行换成输入框，不弹浮层（面板窄，浮层容易压住正文）。
+        只换第一行——第二行是这一轮实际取的时刻，编辑时它仍有参照价值。 */
     function openBaseEdit() {
       let W;
       try { W = HT.buildWindows(new Date(), cfg); } catch (e) { return; }
+      const rw = rangeBox.querySelector('.rw');
+      if (!rw) { showMeta(); return; }
       rangeBox.classList.add('is-edit');
-      rangeBox.innerHTML = '<dt>基准时间</dt>' +
+      rw.innerHTML = '<dt>基准时间</dt>' +
         '<dd class="bpd">' +
         `<input type="datetime-local" step="1" class="bp-in" id="ht-basein" value="${W.baseAt}">` +
         '<span class="bp-acts">' +
@@ -954,6 +994,7 @@
     CK = HT.mountChecks({
       sec: ckSec,
       tog: ckTog,
+      ic: $('ht-ckic'),
       box: ckBox,
       rt: ckRt,
       segRoot: shadow,
@@ -966,10 +1007,19 @@
     const currentText = () => currentSegs().join('\n\n');
 
     /* ── 复制与导出 ───────────────────────────────────────── */
-    const stamp = () => {
-      const d = new Date();
-      return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
-    };
+    /* 导出的时间窗取自本轮结果（lastRun.window.day），不是"现在"——
+       跨过结算点再点导出，导的仍该是稿子那一段。串形如
+       '2026-11-20 18:00:00'，解析成 Date；解不出返回 null，不猜。 */
+    function dayWinOf(r) {
+      const w = r && r.window && r.window.day;
+      if (!w || w.length < 2) return null;
+      const one = v => {
+        const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/);
+        return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : null;
+      };
+      const a = one(w[0]), b = one(w[1]);
+      return a && b ? { s: a, e: b } : null;
+    }
 
     /* 存文件与写剪贴板都不在这儿了：feedback.js 的 HT.download / HT.copyText
        是唯一出口。这两件事面板与设置页都要，各写一份时连 revoke 的延时都不同。 */
@@ -1324,8 +1374,11 @@
     }
 
     /* 手一碰面板就恢复不透明：变淡只是"我现在没在用你"，不是一层灰罩子 */
-    panel.addEventListener('pointerdown', () => {
+    panel.addEventListener('pointerdown', e => {
       if (panel.classList.contains('is-dim')) setDim(false);
+      /* 点菜单以外的地方把菜单收掉。按钮自己那一下交给 click 去开合，这里跳过，
+         否则 pointerdown 先收、click 再开，永远打不开。 */
+      if (!expMenu.hidden && !HT.inPath(e, expMenu) && !HT.inPath(e, btnExp)) closeExp();
     }, true);
 
     document.addEventListener('pointerdown', e => {
@@ -1360,7 +1413,8 @@
 
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape') {
-        /* 逐层退出：设置 / 问答 → 专注 → 面板。一个 Esc 撤一层，符合直觉 */
+        /* 逐层退出：导出菜单 / 设置 / 问答 → 专注 → 面板。一个 Esc 撤一层 */
+        if (!expMenu.hidden) { closeExp(); return; }
         if (setOpen) { closeSettings(true); return; }
         if (F.isOpen()) { F.close(true); return; }
         if (S.isFocus()) { S.exitFocus(); return; }
@@ -1381,7 +1435,8 @@
        连"把写好的稿子拷出来"都点不动——正好在最该抢救的时候把出口关掉。
        真正需要登录的是取数（btnGen），不是拿走已经写好的东西。 */
     btnCopy.addEventListener('click', async () => {
-      if (!hasText()) { hint('还没有内容', btnCopy); return; }
+      /* 置灰时什么都不做，也不弹提示：按钮已经说明白了（见 refreshGates 的 title） */
+      if (gated()) return;
       if (throttled('copy', 900)) return;
       /* 复制与导出用同一套待核附注：文件出了这台机器就没人知道它没通过核对，
          剪贴板出去的这一份同样如此。附注用〔〕括起，与正文一眼可分。
@@ -1424,19 +1479,106 @@
       return lines;
     }
 
-    btnExp.addEventListener('click', () => {
-      if (!hasText()) { hint('还没有内容', btnExp); return; }
-      if (throttled('export', 900)) return;
-      const notes = exportNote();
-      const body = currentText() + (notes.length ? '\n\n' + notes.join('\n') : '');
-      const tail = (lastRun && lastRun.summary && lastRun.summary.failed) ? '_待核' : '';
-      /* 文本给记事本 / Excel 看，要 BOM；文件名里的日期与"_待核"后缀是公文习惯 */
-      HT.download(`警情统计_${stamp()}${tail}.txt`, body, 'text/plain;charset=utf-8', true);
-      /* 下载这件事浏览器有自己的下载条，但它在页面底部、常常在视野外；
-         按钮这次换对勾 + 变绿，是唯一发生在"刚点的那一下"上的确认。 */
-      HT.flashBtn(btnExp, tail ? '已导出·待核' : '已导出 txt', true);
-      hint(tail ? '已导出（文件名标注待核）' : '已导出 txt', btnExp);
+    /* 导出的是「综合查询 → 查火灾」那张明细表，不是正文——正文用复制。
+       表由站点服务端生成，这里只发一次请求、把回来的字节原样存盘，
+       所以文件与手点导出是同一份（2026-11-21 实测 sheet1 逐字节相同）。
+       原来这里导出 txt：那份东西没人用，而正文本来就能复制。 */
+    /* ── 导出：两份表 ────────────────────────────────────────
+       一份是「综合查询 → 查火灾」的明细清单，由站点服务端直接出文件；
+       一份是正文那句起火原因对应的分原因分等级统计表，由网页前端出文件。
+       两份都不常用，所以共用一个 ⇩，点开选一份。 */
+    const expMenu = $('ht-expmenu');
+
+    function closeExp() {
+      if (expMenu.hidden) return;
+      expMenu.hidden = true;
+      btnExp.setAttribute('aria-expanded', 'false');
+    }
+
+    function toggleExp() {
+      if (!expMenu.hidden) { closeExp(); return; }
+      if (gated()) return;
+      /* 菜单右缘对齐按钮右缘：两颗按钮之间还有齿轮与帮助，往左铺才不会盖住标题 */
+      const pr = panel.getBoundingClientRect(), br = btnExp.getBoundingClientRect();
+      expMenu.style.right = Math.max(8, Math.round(pr.right - br.right)) + 'px';
+      expMenu.style.top = Math.round(br.bottom - pr.top + 6) + 'px';
+      expMenu.hidden = false;
+      btnExp.setAttribute('aria-expanded', 'true');
+    }
+
+    expMenu.addEventListener('click', e => {
+      const b = e.target.closest('[data-act]');
+      if (!b) return;
+      e.stopPropagation();
+      closeExp();
+      if (b.getAttribute('data-act') === 'stat') exportStat();
+      else exportList();
     });
+
+    btnExp.addEventListener('click', toggleExp);
+
+    /**
+     * 明细清单：站点服务端生成的 xlsx，扩展只发一次请求、把字节原样存盘，
+     * 所以文件与手点导出是同一份（2026-11-21 实测 sheet1 逐字节相同）。
+     */
+    async function exportList() {
+      if (throttled('export', 900)) return;
+      const win = dayWinOf(lastRun);
+      if (!win) { hint('没有可导出的时间段', btnExp); return; }
+      const cols = HT.exportColsOf(cfg);
+      if (!cols.length) { hint('设置里没有勾选导出列', btnExp); return; }
+      btnExp.setAttribute('aria-disabled', 'true');
+      hint('正在导出…', btnExp);
+      try {
+        const got = await HT.fetchExport(win, cols);
+        HT.saveBytes(got.name, got.bytes,
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        /* 下载这件事浏览器有自己的下载条，但它在页面底部、常常在视野外；
+           按钮这次换对勾 + 变绿，是唯一发生在"刚点的那一下"上的确认。 */
+        HT.flashBtn(btnExp, '已导出', true);
+        hint(`已导出 ${got.name}`, btnExp);
+      } catch (e) {
+        HT.flashBtn(btnExp, '导出失败', false);
+        const info = HT.errInfo(e);
+        hint(info.card.tip || '导出失败', btnExp);
+        /* 与取数同一套判法：只有真被拒（401/403、响应不是文件）才算票没了，
+           状态字转「请登录」，点它去登录。票面时间过期不在此列。 */
+        if (info.kind === 'AUTH') { authDead = true; setState('nologin'); paintSess(); }
+      } finally {
+        btnExp.removeAttribute('aria-disabled');
+      }
+    }
+
+    /**
+     * 统计报表：接口只回单元格与合并区，xlsx 由页面自己的导出模块写（见 page/rep.js）。
+     * 这里因此是「取数 → 交给页面」，不碰字节、不拼表——站点改表样，扩展不用跟着改。
+     */
+    async function exportStat() {
+      if (throttled('export', 900)) return;
+      const win = dayWinOf(lastRun);
+      if (!win) { hint('没有可导出的时间段', btnExp); return; }
+      btnExp.setAttribute('aria-disabled', 'true');
+      hint('正在导出…', btnExp);
+      try {
+        const got = await HT.fetchReportStat(win);
+        const r = await HT.pageExport({
+          /* 页面那个导出函数自己补扩展名：传标题，不传文件名 */
+          title: got.name.replace(/\.xlsx$/i, ''),
+          head: got.head, result: got.result, merges: got.merges,
+          leftLine: got.leftLine,
+          rangeStartRow: got.rangeStartRow, rangeStartCol: got.rangeStartCol
+        });
+        HT.flashBtn(btnExp, '已导出', true);
+        hint(`已导出 ${r.name || got.name}`, btnExp);
+      } catch (e) {
+        HT.flashBtn(btnExp, '导出失败', false);
+        const info = HT.errInfo(e);
+        hint(info.fact || info.card.tip || '导出失败', btnExp);
+        if (info.kind === 'AUTH') { authDead = true; setState('nologin'); paintSess(); }
+      } finally {
+        btnExp.removeAttribute('aria-disabled');
+      }
+    }
 
     /* ── 版本 ─────────────────────────────────────────────── */
     function showVersion() {

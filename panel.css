@@ -502,6 +502,24 @@
   box-shadow: inset 0 1px 3px rgb(var(--ht-gray-rgb) / .13);
 }
 .ht-ico:focus-visible { outline: none; box-shadow: 0 0 0 2px rgb(var(--ht-brand-rgb) / .4); }
+
+/* 右上角那一组次要功能：版本号 + 设置 / 问答 / 关闭。
+   标题栏只留一个被强调的动作（刷新），这三个用更小的盒子、压到墨 4，
+   靠位置与明度退到后面；版本号是识别用的小字，不细看看不见。 */
+.ht-minor {
+  flex: 0 0 auto;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  margin-left: var(--ht-s1);
+  padding-left: var(--ht-s2);
+  border-left: 1px solid var(--ht-line);
+}
+.ht-minor .ht-vv { margin-right: var(--ht-s1); opacity: .72; }
+.ht-ico.ht-ico-s { width: 20px; height: 20px; color: var(--ht-ink-4); }
+.ht-ico.ht-ico-s svg { width: 13px; height: 13px; }
+.ht-ico.ht-ico-s:hover { background: var(--ht-bg-2); color: var(--ht-ink-2); }
+.ht-ico.ht-ico-s.is-off { color: var(--ht-gray-300); }
 /* 动作回执：复制 / 导出完成的 1.3 秒里，按钮换成对勾并变绿（失败是叹号 + 红）。
    用语义色令牌，和校验栏「通过」是同一支绿，不另起一套颜色。
    背景也一起给上——只描个绿图标在浅底上太轻，扫一眼会以为只是 hover。 */
@@ -537,6 +555,51 @@
 .ht-ico.is-off:hover { background: transparent; color: var(--ht-gray-300); }
 .ht-ico.is-off:active { transform: none; }
 .ht-ico.on { background: var(--ht-ac-w); color: var(--ht-ac-d); }
+
+/* ── 导出菜单 ────────────────────────────────────────────
+   两份表共用一个 ⇩，点开选一份。菜单右缘与按钮右缘对齐、往左铺：
+   往右铺会盖住标题与状态字。阴影只加一层浅的——面板本身已有投影，
+   这里再来一层重的，两层叠在暗色页面上会糊成一圈脏边。
+   定位由 panel.js 现算（右缘与上沿都按按钮 rect），这里只管长相。 */
+.ht-menu {
+  position: absolute;
+  z-index: 30;
+  min-width: 196px;
+  padding: var(--ht-s1);
+  border: 1px solid var(--ht-line);
+  border-radius: var(--ht-r-md);
+  background: var(--ht-bg-1);
+  box-shadow: 0 8px 22px rgb(0 0 0 / .13), 0 2px 5px rgb(0 0 0 / .05);
+  animation: ht-menu-in var(--ht-d-exit) var(--ht-e-out) both;
+}
+@keyframes ht-menu-in {
+  from { opacity: 0; transform: translateY(-4px) scale(.98); }
+  to { opacity: 1; transform: none; }
+}
+.ht-menu button {
+  display: block;
+  width: 100%;
+  padding: var(--ht-s1) var(--ht-s2);
+  border: 0;
+  border-radius: var(--ht-r-xs);
+  background: transparent;
+  color: var(--ht-ink-1);
+  font: var(--ht-w-med) var(--ht-t3)/var(--ht-lh-snug) var(--ht-font);
+  text-align: left;
+  cursor: pointer;
+}
+.ht-menu button span { display: block; }
+.ht-menu button b {
+  display: block;
+  margin-top: var(--ht-nudge);
+  font: var(--ht-w-reg) var(--ht-t2)/var(--ht-lh-snug) var(--ht-font);
+  color: var(--ht-ink-3);
+}
+.ht-menu button:hover { background: var(--ht-bg-2); }
+.ht-menu button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgb(var(--ht-brand-rgb) / .4);
+}
 
 /* ── 标题栏下边缘的进度线：所有加载反馈都走这一条 ───────── */
 .ht-hline {
@@ -603,27 +666,48 @@
   overscroll-behavior: contain;
 }
 
-/* ── 本期 / 去年同期 ─────────────────────────────────────
-   只回答"取的是哪一段"。能不能取、还有多久到点，交给底部状态栏右侧的倒计时——
-   同一件事不在两处地方说，顶上是数据范围，底下是时序状态。 */
+/* ── 时间两行 + 高频动作 ─────────────────────────────────
+   左边只回答"取的是哪一段"：基准是这一刻该结的那一笔，查询是这一轮实际取到的。
+   没过点时两行差一天——这比一句"取的是上一周期"更直接，所以右下角那行
+   说明文案可以整块不要了。
+   标签用固定宽度（4.35em）而不是跟着字走：两行必须一长一短也对齐，
+   否则"查询时间"那一列的起点比"基准时间"往右挪半个字，一眼就看出来。
+   右侧留白由 flex 撑开，不做两端分散——时间是从左往右读的，把它推到右边
+   反而不好扫。 */
+.ht-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--ht-s2);
+  flex-wrap: wrap;
+  margin: 0 0 var(--ht-s3);
+}
 .ht-range {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 0 var(--ht-s2);
-  margin: 0 0 var(--ht-s2);
-  padding: var(--ht-s2);
-  border-radius: var(--ht-r-sm);
-  background: var(--ht-bg-1);
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 320px;
+  display: block;
+  margin: 0;
+  padding: 0;
+}
+.ht-range .rw {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ht-s2);
+  min-height: 19px;
 }
 .ht-range dt {
+  flex: 0 0 auto;
+  width: 4.35em;
   font-size: var(--ht-t2);
   line-height: var(--ht-lh-body);
   color: var(--ht-ink-3);
   white-space: nowrap;
 }
 .ht-range dd {
+  flex: 0 1 auto;
+  min-width: 0;
   margin: 0;
-  text-align: right;
+  text-align: left;
   font: var(--ht-w-med) var(--ht-t2)/var(--ht-lh-body) var(--ht-mono);
   font-variant-numeric: tabular-nums;
   color: var(--ht-ink-2);
@@ -631,6 +715,55 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.ht-range .q { color: var(--ht-ink-2); }
+
+/* 高频动作：图标 + 一个动词。放在时间区右侧的空当里，
+   窄的时候整组换到下一行（不压时间、不缩字）。 */
+.ht-acts {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ht-s1);
+  margin-left: auto;
+}
+.ht-act {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ht-nudge);
+  height: 26px;
+  padding: 0 var(--ht-s2);
+  border: 1px solid var(--ht-line);
+  border-radius: var(--ht-r-sm);
+  background: var(--ht-bg-0);
+  color: var(--ht-ink-2);
+  font: var(--ht-w-med) var(--ht-t3)/1 var(--ht-font);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color var(--ht-d-press) ease, border-color var(--ht-d-press) ease,
+    background-color var(--ht-d-press) ease;
+}
+.ht-act svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ht-act:hover { color: var(--ht-ink-1); border-color: rgb(var(--ht-line-rgb) / .5); background: var(--ht-bg-1); }
+.ht-act:focus-visible { outline: none; box-shadow: 0 0 0 2px rgb(var(--ht-brand-rgb) / .38); }
+/* 不可点只有一种样子：灰到底、边框不描、光标不顺。悬停仍出那句极简提示。 */
+.ht-act.is-off,
+.ht-act.is-off:hover {
+  color: var(--ht-gray-300);
+  border-color: var(--ht-line);
+  background: transparent;
+  cursor: default;
+}
+.ht-act.ok { color: var(--ht-ok); border-color: var(--ht-ok-w); background: var(--ht-ok-w); }
+.ht-act.bad { color: var(--ht-ba); border-color: var(--ht-ba-w); background: var(--ht-ba-w); }
 
 /* ── 票据小尾巴（挂在标题栏状态字后面）─────────────────────
    只在"票还剩不到五分钟"时出现三个字（`剩 4 分`），平时这个位置是空的，
@@ -698,15 +831,15 @@
   flex: 0 0 auto;
 }
 
-/* 编辑态：这一行原地换成日期时间输入框 + 三个小按钮 */
-.ht-range.is-edit dd {
+/* 编辑态：这一行原地换成日期时间输入框 + 三个小按钮（第二行不动） */
+.ht-range.is-edit .rw:first-child dd {
   white-space: normal;
   overflow: visible;
 }
 .ht-range.is-edit .bpd {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: var(--ht-s1);
 }
 .bp-in {
@@ -758,25 +891,25 @@
 }
 .bp-acts button:disabled { opacity: .4; cursor: default; background: var(--ht-bg-0); }
 
-/* ── 校验摘要行（点击展开列表） ────────────────────────── */
+/* ── 校验摘要行（点击展开列表） ──────────────────────────
+   这一行只有两样：状态图标与项数。图标说通过还是待核（绿 / 橙），
+   数字说几项；"全部通过 / 项待核"这些字撤掉了——绿勾配"全部通过"
+   是同一件事说两遍。筛选控件不在这一行：收起时没有列表可筛。 */
 .ht-ckbar {
   display: flex;
-  /* 窄窗口下「仅问题 / 全部」换到第二行，而不是把"数据校验 3 项待核"挤成省略号。
-     这一行说的是一件必须看全的事，宁可多占一行高度。 */
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--ht-s1);
-  margin: 0 0 var(--ht-s1);
+  margin: 0;
 }
 .ht-ckbar[hidden] { display: none; }
 .ht-cktog {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--ht-s2);
   /* 用 min-height 而不是 height：浏览器设了"最小字号"时，11px 会被抬到 16px，
-     固定 26px 装不下就上下裁掉半截字——看起来正是"文本显示不完全"。 */
+     固定 26px 装不下就上下裁掉半截字。 */
   min-height: 26px;
   padding: 0 var(--ht-s2) 0 var(--ht-s1);
   border: 0;
@@ -790,15 +923,51 @@
 }
 .ht-cktog:hover { background: var(--ht-bg-1); }
 .ht-cktog:focus-visible { outline: 2px solid var(--ht-ac); outline-offset: 1px; }
-/* <b> 的浏览器默认值是 font-weight: bolder —— 父级已经是 650，再 bolder 就跳到 900。
-   于是「数据校验」比「每日记录数据」粗一档，两行字看着大小都不一样。
-   显式写成 650，两处块标题才真的是同一个字重、同一个字号。 */
-.ht-cktog b { flex: 0 0 auto; font-weight: var(--ht-w-bold); white-space: nowrap; }
+.ht-cktog .ic {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  color: var(--ht-ok);
+}
+.ht-ckbar[data-tone="bad"] .ht-cktog .ic,
+.ht-ckbar[data-tone="warn"] .ht-cktog .ic { color: var(--ht-wa); }
+.ht-cktog .ic svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ht-cktog .rt {
+  flex: 0 0 auto;
+  font-weight: var(--ht-w-med);
+  font-size: var(--ht-t3);
+  color: var(--ht-ink-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ht-cktog .rt.ok { color: var(--ht-ok); }
+.ht-cktog .rt.bad { color: var(--ht-wa); }
+.ht-cktog .car {
+  flex: 0 0 auto;
+  font-size: var(--ht-t1);
+  opacity: .55;
+  transition: transform var(--ht-d-press) var(--ht-e-out);
+}
+.ht-ckbar.open .ht-cktog .car { transform: rotate(180deg); }
 
-/* 块标题左侧那道竖条：校验栏与段落标题共用同一套度量。
-   校验栏的颜色跟状态走（红/绿），段落标题固定用 --ht-bar-sec。
-   不用图标：这一行已经有一个"几项待核"在说同一件事。 */
-.ht-cktog .bar,
+/* 展开区里的「仅问题 / 全部」：列表不露就不出现 */
+.ht-cksub { display: none; }
+.ht-ckbar.open + .ht-cksub {
+  display: flex;
+  padding: var(--ht-s1) 0 0 var(--ht-s1);
+}
+
+/* 段落标题左侧那道竖条：与校验栏同一套度量（段落固定用 --ht-bar-sec）。 */
 .ht-item .bar {
   flex: 0 0 auto;
   width: 3px;
@@ -806,31 +975,6 @@
   border-radius: var(--ht-r-xs);
   background: var(--ht-ok);
 }
-.ht-ckbar[data-tone="bad"] .ht-cktog .bar { background: var(--ht-ba); }
-.ht-ckbar[data-tone="warn"] .ht-cktog .bar { background: var(--ht-wa); }
-.ht-cktog .rt {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-weight: var(--ht-w-med);
-  font-size: var(--ht-t2);
-  color: var(--ht-ink-3);
-  font-variant-numeric: tabular-nums;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ht-cktog .rt.ok { color: var(--ht-ok); }
-.ht-cktog .rt.bad { color: var(--ht-ba); }
-.ht-cktog .car {
-  margin-left: var(--ht-s1);
-  flex: 0 0 auto;
-  font-size: var(--ht-t1);
-  opacity: .55;
-  transition: transform var(--ht-d-press) var(--ht-e-out);
-}
-.ht-ckbar.open .ht-cktog .car { transform: rotate(180deg); }
-/* 「仅问题 / 全部」始终在位：收起时把它藏掉，整行会突然变宽、右边留出一块空白，
-   看着像布局错了。收起时点它=先展开再切，所以留着也一直有意义。 */
 
 .ht-seg {
   flex: 0 0 auto;
@@ -983,7 +1127,8 @@
 .ht-ck-none { padding: var(--ht-s2); font-size: var(--ht-t3); color: var(--ht-ink-3); }
 
 /* ── 分段文字：标题行可折叠 ────────────────────────────── */
-.ht-item { margin-bottom: var(--ht-s1); }
+/* 块与块之间只靠留白分：一条分割线会把"四段稿子"读成"四张表"。 */
+.ht-item { margin-bottom: var(--ht-s3); }
 .ht-item:last-child { margin-bottom: 0; }
 .ht-item .lb {
   display: flex;
@@ -1064,6 +1209,41 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+/* 逐段复制：坐在标题框**外面**、箭头右边。
+   它和「专注」是两种动作（拿走这一段 / 放大这一段），规格也分两档：
+   复制常用但轻，专注少用且重。 */
+.ht-item .cp {
+  flex: 0 0 auto;
+  margin-left: var(--ht-s1);
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ht-r-xs);
+  background: transparent;
+  color: var(--ht-ink-4);
+  cursor: pointer;
+  opacity: .8;
+  transition: opacity var(--ht-d-press) ease, color var(--ht-d-press) ease,
+    transform var(--ht-d-press) ease;
+}
+.ht-item:hover .cp { opacity: 1; }
+.ht-item .cp:hover { color: var(--ht-ac); }
+.ht-item .cp:active { transform: scale(.92); }
+.ht-item .cp:focus-visible { outline: 2px solid var(--ht-ac); outline-offset: 1px; }
+.ht-item .cp.ok { color: var(--ht-ok); }
+.ht-item .cp svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 /* 逐段「专注」：把别的段落收起来，只留这一段并放大。
    常驻、但压在墨 3 —— 每段都该有这么个动作，藏起来就没人发现；
    压得够低又不会跟标题抢眼睛。原来的「字数 + 复制」两个提示就挤在这里，
@@ -1244,8 +1424,11 @@
 /* 标题栏收起了，它下沿那条 2px 进度线也得跟着收。
    否则专注态的顶上会留一道横条——不是任何东西的一部分，就是标题栏的残边。 */
 #ht-panel.is-focus .ht-hline { display: none; }
-#ht-panel.is-focus .ht-range,
+/* 专注时顶上那几块一并收起：时间两行、复制/导出、校验栏都不属于"改这一段"。
+   专注态右侧自带「复制这一段 / A− / A+」，所以整块 .ht-meta 都能让位。 */
+#ht-panel.is-focus .ht-meta,
 #ht-panel.is-focus .ht-ckbar,
+#ht-panel.is-focus .ht-cksub,
 #ht-panel.is-focus .ht-checks { display: none; }
 #ht-out.is-focus .ht-item:not(.is-focus) { display: none; }
 

@@ -133,6 +133,8 @@
   const cnDay = d => `${d.getMonth() + 1}月${d.getDate()}日`;
   /** 2026年11月11日 */
   const cnFullDay = d => `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
+  /** 点分隔日期（站点导出文件名用这个写法，月日补零） */
+  const fmtDot = d => `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())}`;
 
   /**
    * 区域简称。例外表优先，其余统一去掉「区/县/市」后缀。
@@ -198,7 +200,7 @@
   const esc = s =>
     String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 
-  Object.assign(HT, { pad, fmtDate, fmtTime, cnDay, cnFullDay, TOWN_ALIAS, shortTown, esc, townTier, TOWN_TIER });
+  Object.assign(HT, { pad, fmtDate, fmtTime, fmtDot, cnDay, cnFullDay, TOWN_ALIAS, shortTown, esc, townTier, TOWN_TIER });
 })(typeof window !== 'undefined' ? window : globalThis);
 
 /**

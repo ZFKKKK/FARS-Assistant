@@ -29,6 +29,7 @@
    * @param {object}   d
    * @param {Element}  d.sec     整栏 #ht-cksec
    * @param {Element}  d.tog     标题行折叠按钮 #ht-cktog
+   * @param {Element}  d.ic      标题行状态图标 #ht-ckic
    * @param {Element}  d.box     列表容器 #ht-checks
    * @param {Element}  d.rt      右侧摘要 #ht-ckrt
    * @param {Element}  d.segRoot 含分段器的那层（ShadowRoot 或面板根），用 #ht-ckseg 找按钮
@@ -39,6 +40,7 @@
   HT.mountChecks = function (d) {
     const sec = d.sec;
     const tog = d.tog;
+    const ic = d.ic;
     const box = d.box;
     const rt = d.rt;
     const esc = d.esc;
@@ -104,13 +106,17 @@
          图标只是把同一句话又说一遍；换成标题左侧一道竖条，颜色说状态、
          字还是字——一行里只留一种表达方式。 */
       sec.dataset.tone = bad ? 'bad' : 'ok';
-      /* 摘要说的是"要人做什么"，不是"考了多少分"：
-         有红项就直接说几项待核，通过数只在全绿时才出现 */
-      /* 末尾带取回时刻：平台上记录会被补填改等级，核稿时拿新数据对不上，
-         先看这个时间——差的是时刻还是算法，一眼能分开。 */
-      rt.textContent = (bad ? `${bad} 项待核` : `${summary.total} 项全部通过`)
-        + (summary.at ? ` · 取数 ${summary.at}` : '');
+      /* 标题行只剩两样东西：一个说状态，一个说数量。
+         "全部通过 / 项待核"这些字撤掉了——绿勾与橙叹号已经把状态说完，
+         再配一句"全部通过"是同一件事说两遍；取数时刻退进 title，
+         核稿时要看就悬停，不占一行常驻的宽度。 */
+      if (ic) ic.innerHTML = bad ? CK_ICON.warn : CK_ICON.ok;
+      rt.textContent = (bad ? bad : summary.total) + ' 项';
       rt.className = 'rt ' + (bad ? 'bad' : 'ok');
+      tog.setAttribute('aria-label', '数据校验：' +
+        (bad ? bad + ' 项待核' : summary.total + ' 项全部通过'));
+      tog.title = (bad ? `${bad} 项需要核对` : `${summary.total} 项全部通过`) +
+        (summary.at ? ` · 取数 ${summary.at}` : '');
       mode = bad ? 'issue' : 'all';
       syncSeg();
       /* 全部通过就收起列表，只留一行摘要；有问题才展开 */

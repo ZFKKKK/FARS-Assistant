@@ -44,7 +44,11 @@
     /** 有效明细：POST，路径后再拼 query */
     comprehensive: ORIGIN + '/acws/rest/biz/analysis/comprehensive/',
     /** 报表统计（固定报表）：POST，一次回一整张交叉表。2026-11-16 抓包确认 */
-    reportGen: ORIGIN + '/acws/rest/biz/analysis/firereport/generate'
+    reportGen: ORIGIN + '/acws/rest/biz/analysis/firereport/generate',
+    /** 明细导出：POST 表单，回来的就是成品 xlsx（2026-11-21 抓包并复现） */
+    exportExcel: ORIGIN + '/acws/rest/biz/analysis/export/excel/customtemplate',
+    /** 导出项清单：GET，回「字段名 → 列名」37 项（同上） */
+    exportItem: ORIGIN + '/acws/rest/biz/firestatistics/queryexportitem'
   };
 
   /* ── 报表：请求参数 ──────────────────────────────────── */
@@ -89,6 +93,34 @@
     noDamage: '0'
   };
 
+  /**
+   * 导出用的那一张：**分原因分等级火灾情况统计表**（模板 id 1005）。
+   *
+   * 与上面那张是两个模板、两张表样，别互相顶替：REPORT_CROSS 是「分区划分等级」，
+   * 正文靠它互校成灾起数与等级分布；这张才是正文那句「起火原因主要为…」能对上的表。
+   * 层级取区域档（省-市-区）：再往下拆到街道，行数成倍涨而结论不变。
+   */
+  const REPORT_STAT = {
+    templateCode: 'GD_HZ202310160011',
+    queryType: '2023101100007',
+    staticFlag: 1,
+    noDamage: '0'
+  };
+
+  /**
+   * 页面自己的导出模块——统计报表这张表的 xlsx 是**网页前端**拼的（docProps 写 SheetJS），
+   * 服务端只回单元格与合并区。所以文件只能由页面那个模块生成，扩展不自己拼表。
+   *
+   * 模块文件名带内容哈希（export-2-excel-7da62f9d.js），站点每次发版都会变，
+   * 所以这里只记匹配规则，运行时从主包里现找；找到后按 args 校验它的入参名。
+   */
+  const PAGE_EXPORT = {
+    chunk: /export-2-excel-[A-Za-z0-9_-]+\.js/,
+    /* 入参是解构写法（压缩后属性名不变），缺一个就说明接口改了，宁可不出文件 */
+    args: ['filename', 'multiHeader', 'data', 'merges', 'leftNums',
+      'rangeStartRow', 'rangeStartCol']
+  };
+
   /** 报表互校请求体的字段名。名字只在这张表里出现一次——
       在调用处自拼 beginTime / deactivateFlag 之类，会被交付前自检拦下。 */
   const REPORT_CROSS_FIELDS = {
@@ -111,21 +143,26 @@
    * @param {string} end   同上
    * @param {string} title 导出的表名（平台只是把它回显在 excelTitle 里）
    */
-  function reportCrossBody(begin, end, title) {
+  function reportBody(tpl, begin, end, title) {
     const F = REPORT_CROSS_FIELDS;
     const b = {};
-    b[F.queryType] = REPORT_CROSS.queryType;
-    b[F.typeId] = REPORT_CROSS.queryType;
-    b[F.templateCode] = REPORT_CROSS.templateCode;
+    b[F.queryType] = tpl.queryType;
+    b[F.typeId] = tpl.queryType;
+    b[F.templateCode] = tpl.templateCode;
     b[F.title] = title;
     b[F.down] = false;
     b[F.start] = begin;
     b[F.end] = end;
-    b[F.staticFlag] = REPORT_CROSS.staticFlag;
+    b[F.staticFlag] = tpl.staticFlag;
     b[F.dataSource] = '';
     b[F.deactivate] = '';
-    b[F.noDamage] = REPORT_CROSS.noDamage;
+    b[F.noDamage] = tpl.noDamage;
     return b;
+  }
+
+  /** 报表互校那一张（分区划分等级 + 区域档）：字段自己带，调用处不再拼 */
+  function reportCrossBody(begin, end, title) {
+    return reportBody(REPORT_CROSS, begin, end, title);
   }
 
   const REPORT_QUERY = {
@@ -331,7 +368,11 @@
   /** 明细请求体里，时间窗写在哪几个字段上 */
   const DETAIL_WINDOW = {
     warning: { key: 'comprehensiveWarningQueryReq', start: 'warningDateStart', end: 'warningDateEnd' },
-    fire: { key: 'comprehensiveFireQueryReq', start: 'fireDateStart', end: 'fireDateEnd' }
+    fire: { key: 'comprehensiveFireQueryReq', start: 'fireDateStart', end: 'fireDateEnd' },
+    /* 这两个只给导出拼表单用：导出接口要四个域的对象全带，空对象也不能省。
+       名字放这里而不是写在 http.js 里——站点改参数名时只该动这一个文件。 */
+    dispatch: { key: 'comprehensiveDispatchQueryReq' },
+    dispatchHead: { key: 'comprehensiveDispatchHeadQueryReq' }
   };
 
   /** 明细响应：外层包一层 data，再包一层 payload，列表与总数在 payload 里 */
@@ -557,6 +598,89 @@
   const NO_DAMAGE_YES = '1';
 
   /* ── 取数策略（不是契约，但同样只该有一处）──────────────── */
+  /* ── 明细导出（火灾信息列表）──────────────────────── */
+  /**
+   * 「综合查询 → 查火灾 → 查询结果 → 导出」出的那张表。
+   *
+   * 与「生成报表 → 导出」的区别：**这张是服务端生成的**。文件里
+   * `docProps/app.xml` 写的是 `Apache POI`（那张写 `SheetJS`），所以没有前端
+   * 拼表的过程可借——也不必借：一次 POST 回来就是成品 xlsx。2026-11-21 实测，
+   * 网页下载 7,226 B，按同一组参数复现 7,226 B，`sheet1` 逐字节相同，
+   * 只有文件属性里的生成时刻不同。
+   *
+   * 参数照页面拼（前端 useExport 模块的 startExport）：
+   *   classfunction  反射用的导出类名；综合查询三类共用它，靠 fireType 分
+   *   filename       文件名，只在前端存盘时用，服务端不看 Content-Disposition
+   *   header         列定义，`字段名:列名` 逐列逗号连接，数值列再加 `:number`
+   *   fireType       4 = 有效条目，与明细取数同一个枚举
+   *   isNoDamage     `'0'` 写死：这一页导的就是成灾火灾（「查火灾」口径）
+   */
+  const EXPORT = {
+    cls: 'com.huaxin.fas.analysis.excel.ComprehensiveQueryExportService#exportExcel',
+    /** 导出项分组：fireSearch = 综合查询的火灾清单 */
+    type: 'fireSearch',
+    fireType: 4,
+    isNoDamage: '0',
+    /**
+     * 可导出列 `[字段名, 列名]`，**顺序即列序**。这 37 项与页面那个穿梭框同序
+     * （`firestatistics/queryexportitem` 2026-11-21 实测返回）。站点加列就加在这里，
+     * 别在别处拼列名。
+     */
+    cols: [
+      ['fireCode', '火灾编号'],
+      ['warningCode', '警情编号'],
+      ['warningDate', '接警时间'],
+      ['warningAreaValue', '行政区域'],
+      ['warningAddr', '警情地址'],
+      ['severity', '是否轻微火灾'],
+      ['firePlaceName', '起火场所'],
+      ['casualties', '伤亡情况'],
+      ['areaDutyGroup', '责任区大队'],
+      ['commitDate', '填报时间'],
+      ['fireStatusValue', '报告状态'],
+      ['fireDate', '起火时间'],
+      ['fireDirection', '起火地点'],
+      ['areaValue', '区域'],
+      ['fireOrgname', '单位/户主/个体户名称'],
+      ['fireCauseValue', '起火原因'],
+      ['burnedArea', '过火面积'],
+      ['fireLevelValue', '火灾等级'],
+      ['fireSiteValue', '起火位置'],
+      ['vehicleTypeValue', '交通工具类型'],
+      ['initialFuelsTypeValue', '起火物类型'],
+      ['igniteSource', '引火源'],
+      ['igniteSourceTypeValue', '引火源类型'],
+      ['isSafetyAccidentValue', '是否为安全生产事故'],
+      ['directDamage', '直接财产损失'],
+      ['affectedHouse', '受灾户数'],
+      ['firePassage', '起火经过'],
+      ['fireType', '火灾类型'],
+      ['fireExtinctDate', '熄灭时间'],
+      ['initialFuels', '起火物'],
+      ['buildType', '建筑类别'],
+      ['buildStructure', '建筑结构'],
+      ['buildFloor', '建筑总楼层'],
+      ['fireFloor', '失火楼层'],
+      ['otherFirePlace', '其他说明'],
+      ['warningProvince', '行政区域-省'],
+      ['isNoDamage', '无损火警']
+    ],
+    /**
+     * 数值列：拼 header 时带 `:number`，否则 Excel 里这些列是文本、不能求和。
+     * 名单照抄页面那张（页面按列名判，不按字段名）。
+     */
+    numCols: ['过火面积', '直接财产损失', '受灾户数', '建筑总楼层', '失火楼层'],
+    /** 列名 → 字段名；认不出返回空串（站点删了某一列时，那一列静默跳过） */
+    keyOf: function (name) {
+      for (let i = 0; i < EXPORT.cols.length; i++) {
+        if (EXPORT.cols[i][1] === name) return EXPORT.cols[i][0];
+      }
+      return '';
+    },
+    /** 设置页的勾选清单（37 个列名，顺序同 cols） */
+    titles: function () { return EXPORT.cols.map(function (c) { return c[1]; }); }
+  };
+
   const POLICY = {
     /** 5 分钟缓存：重复点击不重复打接口；设置变更时 clearCache 主动失效 */
     cacheTtl: 5 * 60 * 1000,
@@ -596,7 +720,7 @@
     ORIGIN, API, TIME_PARAMS, REPORT_QUERY, REPORT_NAMES, REPORT_SHAPE, REPORT_FIELDS, REPORT_COLS, FIRE_TYPES,
     DETAIL_BODY, DETAIL_WINDOW, DETAIL_SHAPE, DETAIL_KEYS, DETAIL_FIELDS,
     TOWN_FIELD, TOWN_OUT, townOf, townOut, causeOf, causePickList, CAUSE_OPTIONS, CAUSE_UNKNOWN,
-    HEAD_QUERY, REPORT_CROSS, REPORT_CROSS_FIELDS, reportCrossBody,
-    SEVERITY_VALUES, NO_DAMAGE_FIELD, NO_DAMAGE_YES, POLICY
+    HEAD_QUERY, REPORT_CROSS, REPORT_STAT, REPORT_CROSS_FIELDS, reportBody, reportCrossBody, PAGE_EXPORT,
+    SEVERITY_VALUES, NO_DAMAGE_FIELD, NO_DAMAGE_YES, POLICY, EXPORT
   });
 })(typeof window !== 'undefined' ? window : globalThis);

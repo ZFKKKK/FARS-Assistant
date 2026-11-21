@@ -230,12 +230,16 @@
         /* 专注态右侧三个动作：复制 / A− / A+。
            这里原来摆的是「115 字」——字数是**看的信息**，不是要点的动作；
            专注时人真正要的是"把这段拿走"和"字太小了放大点"。 */
-        const ft = HT.el('div', 'ft');
-        const cpBtn = HT.el('button', 'ftb');
+        /* 复制常驻在标题框**外面**、箭头右侧：箭头管"这一段露不露"，
+           复制管"把这一段拿走"——开合与动作不是一类事，不该挤进同一个框。
+           专注态那两个 A− / A+ 排在它右边，字号只在这一段被放大时才有意义。 */
+        const cpBtn = HT.el('button', 'cp');
         cpBtn.type = 'button';
         cpBtn.innerHTML = ICON.copy;
         cpBtn.title = '复制这一段';
         cpBtn.setAttribute('aria-label', '复制这一段');
+
+        const ft = HT.el('div', 'ft');
         const mkBtn = (icon, title) => {
           const b = HT.el('button', 'ftb');
           b.type = 'button';
@@ -246,7 +250,7 @@
         };
         const minBtn = mkBtn(ICON.minus, '缩小字号');
         const maxBtn = mkBtn(ICON.plus, '放大字号');
-        ft.append(cpBtn, minBtn, maxBtn);
+        ft.append(minBtn, maxBtn);
 
         const pinBtn = HT.el('button', 'pin');
         pinBtn.type = 'button';
@@ -266,9 +270,9 @@
         foldBtn.setAttribute('aria-label', `收起「${it.label}」`);
         foldBtn.setAttribute('aria-pressed', 'false');
 
-        hd.append(hbar, HT.el('b', null, it.label));
+        hd.append(hbar, HT.el('b', null, it.label), foldBtn);
 
-        lb.append(hd, foldBtn, ft, pinBtn);
+        lb.append(hd, cpBtn, ft, pinBtn);
 
         /* 收起后留一行预览，免得只剩标题认不出是哪段 */
         const pv = HT.el('div', 'pv');

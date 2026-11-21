@@ -108,12 +108,18 @@
 
     /* 复选一组：勾上的展示，未勾的归入句尾「其余正在调查中」（起火原因）。
        与 picker 的区别：选项固定且少，不需要浮层与搜索，直接摊在设置页里。 */
-    checks: (r) => row(r.k,
-      '<div class="st-checks" data-f="' + r.f + '">' +
-      (r.items || []).map(n =>
-        '<label class="st-chk"><input type="checkbox" data-n="' + esc(n) + '">' +
-        '<span>' + esc(n) + '</span></label>').join('') +
-      '</div>', r.desc),
+    /* items 允许写成函数：导出列那 37 项来自 contract.js，而这份声明文件
+       只依赖 esc（自检脚本就是拿这个最小桩跑它的）。写成函数，加载期不求值，
+       渲染时再取——依赖关系仍在声明这一层说清楚。 */
+    checks: (r) => {
+      const list = typeof r.items === 'function' ? r.items() : (r.items || []);
+      return row(r.k,
+        '<div class="st-checks" data-f="' + r.f + '">' +
+        list.map(n =>
+          '<label class="st-chk"><input type="checkbox" data-n="' + esc(n) + '">' +
+          '<span>' + esc(n) + '</span></label>').join('') +
+        '</div>', r.desc);
+    },
 
     btn: (r) => row(r.k, btn(r.act, r.text), r.desc),
 
@@ -231,6 +237,20 @@
         {
           k: '屏蔽浮标', t: 'switch', f: 'hideSiteFab', cfg: 'hideSiteFab',
           desc: '隐藏统计页左下角的第三方 AI 浮标，不影响站点功能'
+        }
+      ]
+    },
+    {
+      id: 'exp', title: '导出',
+      /* 导出火灾清单时带哪些列。37 个可选字段取自站点那张「导出项选择」，
+         顺序就是列序（站点按字段清单的顺序出表，不认拖动后的次序）。
+         与站点自己存的那份导出项互不影响：站点那份是账号级的，
+         这份只归本机，改它不会动网页上的勾选。 */
+      rows: [
+        {
+          k: '明细列', t: 'checks', f: 'exportCols', cfg: 'exportCols',
+          items: () => (HT.EXPORT ? HT.EXPORT.titles() : []),
+          desc: '导出火灾清单带哪几列，列序按本表从上到下；一列都不勾则不出文件'
         }
       ]
     },
@@ -386,6 +406,7 @@
     focusDim: 'ui',
     hideSiteFab: 'ui',
     rememberPos: 'ui',
+    exportCols: 'ui',
 
     /* 只在面板里调（A− / A+ 改 --ht-fa），设置页刻意不重复提供入口 */
     focusFont: 'panel',

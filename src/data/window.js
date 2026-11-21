@@ -160,6 +160,16 @@
        「18时」和「18时00分」读起来是两种精度，这里统一成后者。 */
     const baseText = `${base.getFullYear()}年${base.getMonth() + 1}月${base.getDate()}日` +
       `${ah}时${HT.pad(am)}分` + (as ? HT.pad(as) + '秒' : '');
+    /* 面板顶部那两行用它。一格里只放一个时刻，精度统一到分：
+       秒只可能在手填基准时间时才有，写进 title，不撑破一行。
+       targetText 是「该结的那一笔」——每天 18:00 落到今天哪一号，
+       过没过点都指向同一个目标；queryText 是「这一轮实际取的」，
+       没过点时它比 targetText 早一天。两行并排，差一天一眼就看见，
+       不必再用一句话解释"现在取的是上一周期"。 */
+    const cnMoment = d => `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日` +
+      `${d.getHours()}时${HT.pad(d.getMinutes())}分`;
+    const targetText = cnMoment(st.target);
+    const queryText = cnMoment(base);
     /* 这两个键跟着基准时间走，不跟 cfg.anchor 走：用户把基准时间改到 17:30，
        正文里的「截至…17时30分」必须跟着变，否则稿子和取数是两份说法。 */
     const clock = `${HT.pad(ah)}:${HT.pad(am)}:${HT.pad(as)}`;
@@ -172,6 +182,8 @@
       YTDL: { s: lastYtdStart, e: lastEnd },
       base,
       baseText,
+      targetText,
+      queryText,
       baseAt: baseAtStr(base),
       explicit: !!parseBaseAt(c.baseAt),
       anchorText: cn,
