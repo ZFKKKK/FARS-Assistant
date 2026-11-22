@@ -900,7 +900,11 @@
         host.style.visibility = '';
         host.classList.add('ht-ready');
       };
-      Promise.race([fontReady, new Promise(r => setTimeout(r, 400))]).then(reveal);
+      /* 两个分支都给：`shown` 一旦置 true 就不会再进这个函数，
+         所以这里漏掉一条，宿主就可能永远停在 visibility:hidden 上——
+         入口在 light DOM 里照样能点、能亮，面板却一次都看不见。 */
+      Promise.race([fontReady.catch(() => false), new Promise(r => setTimeout(r, 400))])
+        .then(reveal, reveal);
     };
     const adopt = css => {
       try {
@@ -967,7 +971,40 @@
   };
   g.addEventListener('popstate', reattach);
   g.addEventListener('hashchange', reattach);
+  /* 从 BFCache 回来（后退 / 重新登录后回到这一页）时整棵文档是旧快照，
+     宿主要是被换过，只有这个事件会响 */
+  g.addEventListener('pageshow', reattach);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) reattach(); });
+
+  /* 站点重建 body、首屏骨架被替换、登录后整块重挂，都可能把宿主一起删掉。
+     入口长在站点导航里，nav 的 watch 会把它重建回来；而这一块 shadow 没有
+     别的看护人——现象就是**点图标，图标亮了，面板永远不出来**，反复点也没用，
+     因为每次都作用在一个已经脱离文档的节点上。
+
+     为什么不能只靠上面三个事件：Vue 路由用的是 pushState，**不触发 popstate**，
+     一条都不响。所以用 MutationObserver 盯 childList，回调第一行只做一次
+     isConnected，绝大多数变更的代价就是这一次判断。 */
+  try {
+    let reTimer = 0;
+    new MutationObserver(() => {
+      if (host.isConnected) return;
+      clearTimeout(reTimer);
+      reTimer = setTimeout(reattach, 300);
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  } catch (e) { }
+
+  /**
+   * 打开面板前把界面确认一遍。与 reattach 分开是**故意的**：
+   *
+   * reattach 只补挂节点，不动 visibility——样式没到就露出裸 DOM 是明确不要的
+   * （见 loadStyles 里那段注释）。但"人已经点了、却什么都没看见"比裸 DOM 更糟，
+   * 所以点击这条路上额外清一次 visibility：真到了这一步，宁可难看，也要能用。
+   */
+  const ensureUI = () => {
+    reattach();
+    try { if (host.style.visibility) host.style.visibility = ''; } catch (e) { }
+  };
+  HT.ensureUI = ensureUI;
 
   const nav = HT.mountNav();
   navApi = nav;

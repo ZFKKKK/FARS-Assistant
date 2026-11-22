@@ -485,7 +485,7 @@
     const cfg = Object.assign({}, DEFAULT_CFG, c || {});
     cfg.templates = normTemplates(cfg.templates, cfg.segments, tplUpgrade);
     /* 周报那两段：不参与 0.8 的勾选迁移，也不做整段成文的改写——
-       它是 1.12.0 才有的，读到的要么是这一版写的，要么是空的。 */
+       它是（1.12.0）才有的，读到的要么是这一版写的，要么是空的。 */
     cfg.weekTemplates = normTemplates(cfg.weekTemplates, null, false, DEFAULT_WEEK_TEMPLATES);
     cfg.period = cfg.period === 'week' ? 'week' : 'day';
     cfg.tplVer = DEFAULT_CFG.tplVer;
