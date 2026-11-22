@@ -105,9 +105,12 @@
       </div>
       <div class="ht-hline" id="ht-hline"><i class="ht-hbar" id="ht-bar"></i></div>
       <div class="ht-body">
-        <!-- 时间两行 + 高频动作一组。左边两行：条件时间是这一轮取数用的时间条件，
-             查询时间是按下查询的那一刻（同一次取数只写一次，不逐秒跳）。
-             右边是拿走成品的两个动作，图标加一个动词，其余留给悬停。 -->
+        <!-- 时间三行 + 高频动作一组。左边三行：统计周期、条件时间、查询时间。
+             条件时间是这一轮取数用的时间条件，查询时间是按下查询的那一刻
+             （同一次取数只写一次，不逐秒跳）。右边是拿走成品的两个动作，
+             图标加一个动词，其余留给悬停。
+             三行内容都由 showMeta() 现画：周期与条件时间都要跟着配置变，
+             写在模板里就等于同时有两个地方定义同一件事。 -->
         <div class="ht-meta">
           <dl class="ht-range" id="ht-range"></dl>
           <div class="ht-acts">
@@ -442,9 +445,10 @@
     function fitPanelBox() {
       /* 怎么算在 geom.js（纯函数，verify 用假 rect 验算）；这里只负责
          读当前状态、把结果写回样式，不做算术。 */
+      const tall = !!(setOpen || (F && F.isOpen()));
       const box = GEOM.fitBox({
         vh: viewH(),
-        tall: !!(setOpen || (F && F.isOpen())),
+        tall: tall,
         pos: panelPos,
         anchor: panelAnchor,
         styleTop: parseFloat(panel.style.top),
@@ -455,6 +459,12 @@
       });
       panel.style.maxHeight = box.max + 'px';
       panel.style.minHeight = box.floor + 'px';
+      /* 浮层（设置 / 问答）必须有**确定高度**：里面的 .st-body 是靠 flex:1
+         分到高度才滚得动的。只给 max-height 时面板高度仍是 auto，flex:1
+         等于"照内容铺开"，内容一长就溢出被裁——1366×768 的笔记本上，
+         第一屏之外的设置项看得见一半、滚轮一动不动。正文态不给定高：
+         空态要保持那条缝，定高会铺出一整块空白。 */
+      panel.style.height = tall ? box.max + 'px' : '';
       return box.max;
     }
 
@@ -896,16 +906,32 @@
         `${d.getHours()}时${pad(d.getMinutes())}分`;
     }
 
+    /** 这一轮是「每日」还是「每周」。只有一个来源：配置里的 period。
+        读处一律走这个函数，不在各自的地方各判一次 `=== 'week'`——
+        那样以后加第三种周期（比如月度）时要改十几处。 */
+    const periodOf = () => (cfg && cfg.period === 'week' ? 'week' : 'day');
+
     function showMeta() {
       let W;
       try {
-        W = HT.buildWindows(new Date(), cfg);
+        W = HT.buildWindows(new Date(), cfg, periodOf());
       } catch (e) {
         rangeBox.innerHTML = '<dt>条件时间</dt><dd>时间配置有误</dd>';
         return;
       }
+      const per = periodOf();
       rangeBox.classList.remove('is-edit');
       rangeBox.innerHTML =
+        /* 统计周期一行在第一行：它是"这一段到底多长"的前提，
+           条件时间与查询时间都建立在它之上。两颗按钮就是两套模板的开关，
+           切换会把这一行上面那段空话换成对应的窗口（当日 24 小时 / 本周一至今）。 */
+        '<div class="rw rw-per"><dt>统计周期</dt><dd>' +
+        '<span class="ht-seg ht-per" id="ht-per" role="group" aria-label="统计周期">' +
+        '<button type="button" data-per="day"' + (per === 'day' ? ' class="on"' : '') +
+        ' title="当日：条件时间往前 24 小时">每日</button>' +
+        '<button type="button" data-per="week"' + (per === 'week' ? ' class="on"' : '') +
+        ' title="每周：本周一 0 时至条件时间">每周</button>' +
+        '</span></dd></div>' +
         '<div class="rw"><dt>条件时间</dt><dd title="' + esc(W.dayRange) + '">' +
         `<button type="button" id="ht-base" class="ht-base${W.explicit ? ' is-set' : ''}"` +
         ' title="点这里改：取数按这一刻结算">' +
@@ -922,7 +948,7 @@
         只换第一行——第二行是这一轮实际取的时刻，编辑时它仍有参照价值。 */
     function openBaseEdit() {
       let W;
-      try { W = HT.buildWindows(new Date(), cfg); } catch (e) { return; }
+      try { W = HT.buildWindows(new Date(), cfg, periodOf()); } catch (e) { return; }
       const rw = rangeBox.querySelector('.rw');
       if (!rw) { showMeta(); return; }
       rangeBox.classList.add('is-edit');
@@ -955,8 +981,39 @@
       refreshEmpty();
       refreshAnchor();
       let msg = '已跟随每天 18:00';
-      try { msg = '条件时间已改到 ' + HT.buildWindows(new Date(), cfg).baseText; } catch (e) { }
+      try { msg = '条件时间已改到 ' + HT.buildWindows(new Date(), cfg, periodOf()).baseText; } catch (e) { }
       hint(msg, btnGen);
+    }
+
+    /**
+     * 换统计周期：每日 ↔ 每周。
+     *
+     * 两件事一起做，缺一件都会让人以为点了没反应：
+     *   1. 记进配置（下次打开还停在原来的周期——出周报那两天不必每次再切）；
+     *   2. 已经有稿子就**按新周期重取一份**。留着上一周期的正文最危险：
+     *      上面写着「每日」而下面是周报的数，或者反过来，看着完全正常。
+     *
+     * 缓存也要清：窗口从 24 小时变成一周，同一批缓存的响应全都不作数了。
+     */
+    async function setPeriod(p) {
+      const next = p === 'week' ? 'week' : 'day';
+      if (periodOf() === next) return;
+      cfg.period = next;
+      try {
+        await HT.saveCfg(cfg);
+      } catch (e) {
+        hint('周期没存上：' + HT.ERR_CARD.STORAGE.foot, btnGen);
+        showMeta();
+        return;
+      }
+      HT.clearCache();
+      showMeta();
+      if (lastRun && !busy) {
+        /* 不提示"已切换"——马上就开始取数了，进度条本身就在说这件事 */
+        generate();
+        return;
+      }
+      hint(next === 'week' ? '已切到每周，点查询取本周数据' : '已切到每日，点查询取当日数据', btnGen);
     }
 
     /* 打开期间每秒走一次，只为在跨过截点那一刻把「未到点」翻成「已就绪」。
@@ -1105,6 +1162,9 @@
       HT.clearCache();
       const r = await HT.run({
         now: new Date(), cfg,
+        /* 周期显式传下去：run 内以调用方为准（配置刚改、还没读回来的那一瞬
+           也按面板上现在选的那个跑），窗口与模板都跟着它走。 */
+        period: periodOf(),
         onProgress: (i, n, label) => {
           setBar(i / n * 100);
           /* 状态栏只留三个字，明细进 title：一会儿「3/7 拉取…」一会儿变，版面会抖 */
@@ -1280,7 +1340,7 @@
       if (!lastRun || typeof lastRun.repaint !== 'function' || !S) return false;
       let res;
       try {
-        res = lastRun.repaint(c, HT.buildWindows(new Date(), c));
+        res = lastRun.repaint(c, HT.buildWindows(new Date(), c, periodOf()));
       } catch (e) {
         /* 重排失败就保持原样：正文还在，用户点的是一次设置，不该连稿子一起丢 */
         return false;
@@ -1345,6 +1405,8 @@
         applyBase(v);
         return;
       }
+      const per = e.target.closest('[data-per]');
+      if (per) { setPeriod(per.getAttribute('data-per')); return; }
       if (e.target.closest('#ht-base')) openBaseEdit();
     });
     /* 输入框里回车 = 确定；Esc 先收回编辑态（面板的 Esc 是收起面板，

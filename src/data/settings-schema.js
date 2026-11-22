@@ -146,7 +146,40 @@
        f     data-f 名（读写控件时按它定位）
        cfg   绑的 config 键（只有 switch / num / time 需要；有它才算"可读写配置项"）
        empty 输入框为空时的回落值（与 collect() 原实现一致）
-       tip   悬停说明（沿用旧版模板里那几条长 title，不新增） */
+       tip   悬停说明（沿用旧版模板里那几条长 title，不新增）
+       set   同一件事的哪一套值（'day' / 'week'）。带它的行按切换按钮显隐，
+             两套同时在 DOM 里，fill / collect 各读各的，不需要额外的分支 */
+
+  /* 伤亡那四行每天 / 每周各一套（1.12.0）。
+     为什么用工厂而不是抄两遍：抄两遍之后，"把'人数留空则此项不出现'这句话改一下"
+     就会只改到其中一套。键名规则只写在这里——weekly 一套一律加 week 前缀，
+     f 与 cfg 都用这个键名，于是两套的控件名天然不撞。 */
+  const casRows = (set) => {
+    const w = set === 'week';
+    const K = k => (w ? 'week' + k.charAt(0).toUpperCase() + k.slice(1) : k);
+    const emptyDesc = '留空取平台值，填写后以填写值为准';
+    const yoyDesc = '人数与幅度填正数，方向点按钮切换；人数留空则此项不出现在正文';
+    return [
+      {
+        k: '受伤人数', t: 'num', set, f: K('casHurt'), cfg: K('casHurt'), empty: '',
+        unit: '人', min: 0, max: 9999, step: 1, desc: emptyDesc
+      },
+      {
+        k: '死亡人数', t: 'num', set, f: K('casDead'), cfg: K('casDead'), empty: '',
+        unit: '人', min: 0, max: 9999, step: 1, desc: emptyDesc
+      },
+      {
+        k: '受伤同比', t: 'dirNum', set, f: K('yoyHurtN'), f2: K('yoyHurtP'),
+        cfg: K('yoyHurtN'), cfg2: K('yoyHurtP'), dir: K('yoyHurtDir'),
+        unit: '人', unit2: '%', desc: yoyDesc
+      },
+      {
+        k: '死亡同比', t: 'dirNum', set, f: K('yoyDeadN'), f2: K('yoyDeadP'),
+        cfg: K('yoyDeadN'), cfg2: K('yoyDeadP'), dir: K('yoyDeadDir'),
+        unit: '人', unit2: '%', desc: yoyDesc
+      }
+    ];
+  };
 
   const GROUPS = [
     /* 顺序按「改动频率 + 同类聚合」排：
@@ -163,6 +196,19 @@
          用 body 行而不是组的 body 字段——组字段按约定排在所有行之后，
          那样卡片会被挤到「口径」「人数」下面去。 */
       rows: [
+        /* 编哪一套模板（1.12.0）。每日四段、每周两段，两套各自保存；
+           编辑器一次只编一套，另一套原样留在内存里——切过去切回来不该丢东西。
+           放在卡片上面而不是下面：它是"下面这份清单是什么"的前提，
+           与面板上「统计周期」那一行同一个道理。 */
+        {
+          t: 'body',
+          body: '<div class="st-tpset">' +
+            '<span class="ht-seg st-tpseg" role="group" aria-label="编辑哪一套模板">' +
+            '<button type="button" data-act="tplSet" data-set="day">每日</button>' +
+            '<button type="button" data-act="tplSet" data-set="week">每周</button>' +
+            '</span>' +
+            '</div>'
+        },
         { t: 'body', body: '<div class="st-tpls" data-f="tpls"></div>' },
 
         { k: '口径', t: 'sub' },
@@ -187,28 +233,23 @@
            分开放的理由：数字天天变、措辞一年才改一次，混在一格里就会
            "为了改一个数，把整句话重打一遍"。 */
         { k: '伤亡', t: 'sub' },
+        /* 每日与每周各一套数（1.12.0）。每日那套填的是**今年以来**的累计
+           （「火灾造成53人受伤，39人死亡」），每周那套填**本周**从周报上抄的数。
+           两者的区别只有窗口，问句完全相同，所以不并排摆成两截、也不做两份设置页：
+           一个切换按钮，先把当前那套的值留在 DOM 里，再换另一套显示。
+           两套行同时在 DOM 里（不在的用 display:none），保存时一起读——
+           切过去再切回来，不会被"只读当前那套"吃掉。 */
         {
-          k: '受伤人数', t: 'num', f: 'casHurt', cfg: 'casHurt', empty: '',
-          unit: '人', min: 0, max: 9999, step: 1,
-          desc: '留空取平台值，填写后以填写值为准'
+          t: 'body',
+          body: '<div class="st-tpset">' +
+            '<span class="ht-seg st-casseg" role="group" aria-label="填哪一套伤亡数字">' +
+            '<button type="button" data-act="casSet" data-set="day">每日</button>' +
+            '<button type="button" data-act="casSet" data-set="week">每周</button>' +
+            '</span>' +
+            '</div>'
         },
-        {
-          k: '死亡人数', t: 'num', f: 'casDead', cfg: 'casDead', empty: '',
-          unit: '人', min: 0, max: 9999, step: 1,
-          desc: '留空取平台值，填写后以填写值为准'
-        },
-        {
-          k: '受伤同比', t: 'dirNum', f: 'yoyHurtN', f2: 'yoyHurtP',
-          cfg: 'yoyHurtN', cfg2: 'yoyHurtP', dir: 'yoyHurtDir',
-          unit: '人', unit2: '%',
-          desc: '人数与幅度填正数，方向点按钮切换；人数留空则此项不出现在正文'
-        },
-        {
-          k: '死亡同比', t: 'dirNum', f: 'yoyDeadN', f2: 'yoyDeadP',
-          cfg: 'yoyDeadN', cfg2: 'yoyDeadP', dir: 'yoyDeadDir',
-          unit: '人', unit2: '%',
-          desc: '人数与幅度填正数，方向点按钮切换；人数留空则此项不出现在正文'
-        }
+        ...casRows('day'),
+        ...casRows('week')
       ]
     },
     {
@@ -323,12 +364,7 @@
             { act: 'updGet', text: '下载', hidden: true },
             { act: 'updCopy', text: '复制地址', hidden: true }
           ]
-        },
-        /* 清单里的 notes（发布脚本写的那一条）。只在新版本那一栏出现——
-           没有新版本时"改了什么"没有决策价值，留着只会占一行。
-           整行由 settings.js 的 paintVer 控制显隐，这里不写死 hidden：
-           note 类型的 hidden 只作用在按钮上。 */
-        { k: '更新说明', t: 'note', f: 'verNotes' }
+        }
       ]
     }
   ];
@@ -342,7 +378,11 @@
      于是"默认值"在两个地方各有一份——这里从 base 推，只保留 config.js 一处。 */
 
   function render(base) {
-    const out = ['<div class="st-body">'];
+    /* data-casset 决定「伤亡」里哪一套行可见（每日 / 每周）。初值跟着配置里的周期，
+       与模板编辑器默认打开的那套一致；不留空属性——CSS 只认 day / week，
+       没有属性时两套会一起显示，也就是同一件事出现两遍。 */
+    const casSet = base && base.period === 'week' ? 'week' : 'day';
+    const out = ['<div class="st-body" data-casset="' + casSet + '">'];
     GROUPS.forEach(gp => {
       out.push('<section class="st-sec">');
       if (gp.acts && gp.acts.length) {
@@ -353,7 +393,12 @@
       }
       (gp.rows || []).forEach(r => {
         const on = r.on !== undefined ? r.on : ((r.cfg && base) ? base[r.cfg] !== false : undefined);
-        out.push(RENDER[r.t](r, on));
+        let html = RENDER[r.t](r, on);
+        /* 带 set 的行标上属于哪一套，由 settings.js 在容器上写 data-casset 决定显隐。
+           加在生成的标签上而不是再包一层 div：包一层会打断 .st-row 的相邻选择器
+           （行与行之间的分隔线是靠 :first-child / + 选的）。 */
+        if (r.set) html = html.replace(/^<div class="st-row/, '<div data-set="' + r.set + '" class="st-row');
+        out.push(html);
       });
       if (gp.body) out.push(gp.body);
       out.push('</section>');
@@ -385,7 +430,12 @@
        的每日时刻，用户不直接改它，所以归 panel 而不是 ui。 */
     anchor: 'panel',
     baseAt: 'panel',
+    /* 每日 / 每周：只在面板上切（那一行统计周期），设置页不重复给入口——
+       设置页编的是模板内容，用哪一套由面板按当时要出的稿子决定。 */
+    period: 'panel',
     templates: 'ui',
+    /* 周报两段。与 templates 同一个编辑器、同一套占位符，只是内容不同。 */
+    weekTemplates: 'ui',
     shortTown: 'ui',
     townMerge: 'ui',
     coreTowns: 'ui',
@@ -400,6 +450,15 @@
     yoyDeadDir: 'ui',
     yoyDeadN: 'ui',
     yoyDeadP: 'ui',
+    /* 本周那一套（1.12.0）：同一组控件、切到「每周」才显示，所以仍是界面项 */
+    weekCasHurt: 'ui',
+    weekCasDead: 'ui',
+    weekYoyHurtDir: 'ui',
+    weekYoyHurtN: 'ui',
+    weekYoyHurtP: 'ui',
+    weekYoyDeadDir: 'ui',
+    weekYoyDeadN: 'ui',
+    weekYoyDeadP: 'ui',
     causePick: 'ui',
     cooldownSec: 'ui',
     closeOnOutside: 'ui',
@@ -437,7 +496,7 @@
     /**
      * 归档为「界面」（ui）的键必须实际落在某个控件上。
      * 下面这几类不在 bindable() 里，但界面上确有入口，所以单独算进来：
-     *   · templates —— 富文本模板编辑器；
+     *   · templates / weekTemplates —— 富文本模板编辑器（同一处，切换着编）；
      *   · coreTowns —— 多选浮层（picker 行）；
      *   · dirNum 那一行除 cfg 之外的另两个键（幅度、方向按钮）。
      */
@@ -448,7 +507,7 @@
         out.push(r.cfg);
         if (r.t === 'dirNum') out.push(r.cfg2, r.dir);
       });
-      return out.concat(['templates']);
+      return out.concat(['templates', 'weekTemplates']);
     }
   };
 })(window);

@@ -690,6 +690,20 @@
 }
 .ht-range .q { color: var(--ht-ink-2); }
 
+/* 统计周期那一行（1.12.0）：两颗按钮，每日 / 每周。
+   与另外两行不同，它不是一行读数而是一个开关，所以：
+     · 居中而不是基线对齐——分段控件的盒子比字高，基线对齐会把整行顶起来；
+     · dd 放开 overflow，否则选中块的投影会被裁掉半圈；
+     · 字号取和读数同一档，高度压到 18px，不把 .ht-meta 撑高一行。 */
+.ht-range .rw-per { align-items: center; }
+.ht-range .rw-per dd { overflow: visible; font: inherit; }
+.ht-per { padding: 1px; gap: 1px; }
+.ht-per button {
+  padding: 0 var(--ht-s2);
+  font-size: var(--ht-t2);
+  line-height: 18px;
+}
+
 /* 高频动作：图标 + 一个动词。放在时间区右侧的空当里，
    窄的时候整组换到下一行（不压时间、不缩字）。 */
 .ht-acts {
@@ -2449,6 +2463,22 @@
 
 /* 模板列表 */
 .st-tpls { display: flex; flex-direction: column; gap: var(--ht-s2); }
+
+/* 编哪一套（1.12.0）：只有一排分段按钮，压在清单上方——它是"下面这份清单
+   是什么"的前提，与面板上「统计周期」那一行同一个位置逻辑。
+   不配标签也不配注解：按钮上「每日 / 每周」已经说清了，再加一句说明
+   会把一行按钮撑成一段话，读起来像是又多了个设置项。 */
+.st-tpset {
+  display: flex;
+  align-items: center;
+  gap: var(--ht-s2);
+  margin: 0 0 var(--ht-s2);
+}
+/* 「伤亡」里每日 / 每周各一套行，同一时刻只显示一套。
+   用 display:none 而不是属性隐藏：屏幕阅读器不会念到藏起来的那四个框，
+   Tab 也走不到——两套同样的问题配两个同样的问题，本来就只该被读到一遍。 */
+.st-body[data-casset="day"] .st-row[data-set="week"],
+.st-body[data-casset="week"] .st-row[data-set="day"] { display: none; }
 .st-tpl {
   border-radius: var(--ht-r-sm);
   background: var(--ht-bg-1);

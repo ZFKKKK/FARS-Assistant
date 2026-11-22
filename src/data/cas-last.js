@@ -44,6 +44,21 @@
   };
 
   /**
+   * 某年「到 m 月 day 日**之前**」的补录前累计（day 从 1 起，day=1 即本月零天）。
+   * 内部单位：起数（小数，调用方决定何时取整）。
+   */
+  function casBeforeDay(y, m, day) {
+    const t = CAS_LAST_MONTH[y];
+    if (!t) return null;
+    let sum = 0;
+    for (let i = 0; i < m; i++) sum += t[i];
+    /* 本月天数：下个月第 0 天 = 本月最后一天 */
+    const days = new Date(y, m + 1, 0).getDate();
+    sum += t[m] * (day - 1) / days;
+    return sum;
+  }
+
+  /**
    * 去年同期的有效条目累计（补录前口径）。
    * @param {Date} base 基准时间（取数右端那个时刻）
    * @returns {number|null} 表里没有这一年就返回 null —— 调用方改用系统实查
@@ -53,17 +68,38 @@
        与外层不是同一个构造函数，instanceof 会假阴性。鸭子判断跨上下文安全。 */
     if (!base || typeof base.getTime !== 'function' || isNaN(base.getTime())) return null;
     const y = base.getFullYear() - 1;
-    const t = CAS_LAST_MONTH[y];
-    if (!t) return null;
-    const m = base.getMonth();      // 0 起
-    const d = base.getDate();
-    let sum = 0;
-    for (let i = 0; i < m; i++) sum += t[i];
-    /* 本月天数：下个月第 0 天 = 本月最后一天 */
-    const days = new Date(y, m + 1, 0).getDate();
-    sum += t[m] * d / days;
-    return Math.round(sum);
+    const s = casBeforeDay(y, base.getMonth(), base.getDate() + 1);
+    return s === null ? null : Math.round(s);
   }
 
-  Object.assign(HT, { CAS_LAST_MONTH, lastYearCas });
+  /**
+   * 去年**同一段区间**的补录前有效起数（周报的成灾同比要用它）。
+   *
+   * 周窗口是一周，不是「今年以来」，所以不能拿 lastYearCas 的结果直接比：
+   * 那个数是累计到某一天的量。这里两头各算一次累计再相减，
+   * 得到的是 [s, e] 这一段（含首尾两天）的折算量。
+   *
+   * 折算而不是查实数，理由与年累计相同：2025 那一年被事后补录过，
+   * 平台现在返回的「去年同周」是补录后的数，拿它比今年会年年偏低。
+   *
+   * 起止跨年（周一在去年 12 月、周日已在今年 1 月）时返回 null ——
+   * 表里没有可减的两头，调用方退回平台实查的同周数。
+   *
+   * @param {Date} s 区间起点
+   * @param {Date} e 区间终点
+   * @returns {number|null}
+   */
+  function lastYearCasBetween(s, e) {
+    if (!s || !e) return null;
+    if (typeof s.getTime !== 'function' || typeof e.getTime !== 'function') return null;
+    if (isNaN(s.getTime()) || isNaN(e.getTime())) return null;
+    const y = s.getFullYear();
+    if (e.getFullYear() !== y) return null;
+    const a = casBeforeDay(y, s.getMonth(), s.getDate());
+    const b = casBeforeDay(y, e.getMonth(), e.getDate() + 1);
+    if (a === null || b === null) return null;
+    return Math.max(0, Math.round(b - a));
+  }
+
+  Object.assign(HT, { CAS_LAST_MONTH, lastYearCas, lastYearCasBetween });
 })(typeof window !== 'undefined' ? window : globalThis);

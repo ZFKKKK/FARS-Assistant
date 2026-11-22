@@ -191,7 +191,40 @@
   ];
 
   /**
-   * 旧默认标题 → 新标题。
+   * 周报的两段（1.12.0）。与每日那四段是**两套模板**，不是一套里的两段：
+   * 周报只报本周与本年两句，每日要报当日处置、分布、原因、等级，混在一张清单里
+   * 会让人每次出稿都要先把不相干的那几段关掉。
+   *
+   * 口径与每日一致的地方：本年段的成灾同比用去年**补录前**的累计（{{f:ph.yoyCSen}}），
+   * 伤亡数字与同比取设置页（{{f:ph.casualty}} / {{f:ph.casYoyX}}）。
+   * 只属于周报的两句：本周伤亡（{{f:ph.wkCasualty}}）与本周伤亡同比（{{f:ph.wkCasYoy}}，
+   * 文书习惯不带百分比，人数之间用顿号）。这两句读设置页「伤亡」里**每周那套**数
+   * （weekCasHurt / weekCasDead / weekYoy*），与每日那套（今年以来累计）各存一份。
+   */
+  const DEFAULT_WEEK_TEMPLATES = [
+    {
+      id: 'w-week', title: '本周警情数据', on: true,
+      text: '▲本周警情数据（{{f:weekRange|rangeFull}}），全市消防救援队伍共接处警{{f:week.T|num}}起' +
+        '（火灾扑救{{f:week.F|num}}起，占比{{f:week.uF|num}}%，其中成灾火灾{{f:week.C|num}}起，' +
+        '占比{{f:week.uC|num}}%，无损火警{{f:week.N|num}}起，占比{{f:week.uN|num}}%；' +
+        '抢险救援{{f:week.Q|num}}起，占比{{f:week.uQ|num}}%，社会救助及其他{{f:week.O|num}}起，' +
+        '占比{{f:week.uO|num}}%），{{f:ph.wkCasualty|raw}}' +
+        '同比{{f:ph.yoyYear|num}}年，警情起数同比{{f:week.yoyQ|raw}}，成灾火灾{{f:week.yoyC|raw}}' +
+        '{{f:ph.wkCasYoy|raw}}。'
+    },
+    {
+      id: 'w-ytd', title: '本年警情数据', on: true,
+      text: '▲本年警情数据。截至{{f:W.DAY.e|cnDay}}{{f:anchor|pointCn}}，全市消防救援队伍共接处警{{f:ytd.T|num}}起' +
+        '（其中火灾扑救{{f:ytd.F|num}}起，占比{{f:ytd.uF|num}}%，其中成灾火灾{{f:ytd.C|num}}起，' +
+        '占比{{f:ytd.uC|num}}%，无损火警{{f:ytd.N|num}}起，占比{{f:ytd.uN|num}}%；' +
+        '抢险救援{{f:ytd.Q|num}}起，占比{{f:ytd.uQ|num}}%，社会救助及其他{{f:ytd.O|num}}起，' +
+        '占比{{f:ytd.uO|num}}%），{{f:ph.casualty|raw}}' +
+        '同比{{f:ph.yoyYear|num}}年，警情起数{{f:ytd.yoyQ|raw}}，成灾火灾{{f:ph.yoyCSen|raw}}' +
+        '{{f:ph.casYoyX|raw}}。'
+    }
+  ];
+
+  /**
    *
    * 标题存在每个人的 storage 里，改了默认值只影响新装的机器；老机器读回来的
    * 还是旧标题。只认**精确旧名**：用户自己把这一段改叫别的，一律不动——
@@ -208,6 +241,12 @@
        它是取数的右端：当日窗口 = 它往前推 24 小时，YTD 与同比也都以它为准。 */
     baseAt: '',
     templates: DEFAULT_TEMPLATES,        // 段落模板（标题 + 块）
+    /* 面板上的统计周期：day = 每日（滚动 24 小时），week = 每周（周一 0 时至条件时间）。
+       记在配置里是为了下次打开还停在原来的周期——出周报那两天不必每次再切一次。 */
+    period: 'day',
+    /* 周报那两段的正文。与 templates 同一套占位符、同一个编辑器，
+       只是默认内容不同（本周 + 本年）。 */
+    weekTemplates: DEFAULT_WEEK_TEMPLATES,
     shortTown: true,                     // 区域用简称
     /* 渝北、江北并入两江：系统里三个区域是分开的（取数、统计都不动），
        只是正文输出时合成「两江」一处，起数相加。
@@ -236,6 +275,19 @@
     yoyDeadDir: 'up',
     yoyDeadN: '',
     yoyDeadP: '',
+    /* 本周伤亡与本周同比（1.12.0）：与上面那两组**各存一份**。
+       为什么不共用：上面那两格填的是今年以来累计（「火灾造成53人受伤，
+       39人死亡」），一周的伤亡得单独从周报上抄。共用一格的结果只有两种——
+       要么把累计数写成一周的伤亡，要么每周改一次、改完忘了改回来。
+       取值顺序同每日：设置里填了就按填的写，留空才用平台本周值。 */
+    weekCasHurt: '',
+    weekCasDead: '',
+    weekYoyHurtDir: 'up',
+    weekYoyHurtN: '',
+    weekYoyHurtP: '',
+    weekYoyDeadDir: 'up',
+    weekYoyDeadN: '',
+    weekYoyDeadP: '',
     /* 起火原因展示哪几类：勾选的列出起数，未勾选的与未填的一起归入句尾
        「其余正在调查中」（2026-11-15 用户定）。原来这里是硬编码的
        CAUSE_EXCLUDE 黑名单，只能划掉、不能选入，且看一眼代码才知道有哪些类。 */
@@ -374,10 +426,19 @@
     });
   }
 
-  function normTemplates(list, legacy, upgrade) {
+  /**
+   * 模板数组归一化。defaults 让每日与每周共用同一套规则——
+   * 两套模板的字段（id / title / on / text）与上限完全一样，差别只在出厂内容。
+   * @param {Array} list 读到的那一份
+   * @param {Array} [legacy] 0.8 的勾选数组（只有每日那套用得上）
+   * @param {boolean} [upgrade] 是否做"整段成文 → 变量化正文"的迁移
+   * @param {Array} [defaults] 出厂模板，缺省为每日四段
+   */
+  function normTemplates(list, legacy, upgrade, defaults) {
+    const DEF = defaults || DEFAULT_TEMPLATES;
     let arr = Array.isArray(list) && list.length ? list : null;
     if (!arr) {
-      arr = DEFAULT_TEMPLATES.map(t => ({ id: t.id, title: t.title, on: t.on, text: t.text }));
+      arr = DEF.map(t => ({ id: t.id, title: t.title, on: t.on, text: t.text }));
       /* 从 0.8 升上来：勾选状态按位置搬到模板的 on 上 */
       if (Array.isArray(legacy) && legacy.length === arr.length) {
         arr.forEach((t, i) => { t.on = !!legacy[i]; });
@@ -394,12 +455,12 @@
       const raw = typeof o.text === 'string' ? o.text : blocksToText(o.blocks);
       const text = migrateTokens((upgrade && upgradeSegOnly(raw)) || String(raw).slice(0, 4000));
       const title0 = String(o.title == null ? '' : o.title).trim().slice(0, 30)
-        || (DEFAULT_TEMPLATES[i] && DEFAULT_TEMPLATES[i].title) || ('第' + (i + 1) + '段');
+        || (DEF[i] && DEF[i].title) || ('第' + (i + 1) + '段');
       const title = TITLE_ALIAS[title0] || title0;
       out.push({ id, title, on: o.on !== false, text });
     });
     if (!out.length) {
-      return DEFAULT_TEMPLATES.map(t => ({ id: t.id, title: t.title, on: t.on, text: t.text }));
+      return DEF.map(t => ({ id: t.id, title: t.title, on: t.on, text: t.text }));
     }
     /* 一段都没开等于没有产出，强制留第一段 */
     if (!out.some(t => t.on)) out[0].on = true;
@@ -423,6 +484,10 @@
     const tplUpgrade = !(c && c.tplVer === DEFAULT_CFG.tplVer);
     const cfg = Object.assign({}, DEFAULT_CFG, c || {});
     cfg.templates = normTemplates(cfg.templates, cfg.segments, tplUpgrade);
+    /* 周报那两段：不参与 0.8 的勾选迁移，也不做整段成文的改写——
+       它是 1.12.0 才有的，读到的要么是这一版写的，要么是空的。 */
+    cfg.weekTemplates = normTemplates(cfg.weekTemplates, null, false, DEFAULT_WEEK_TEMPLATES);
+    cfg.period = cfg.period === 'week' ? 'week' : 'day';
     cfg.tplVer = DEFAULT_CFG.tplVer;
     delete cfg.segments;
     cfg.anchor = normAnchor(cfg.anchor);
@@ -477,6 +542,16 @@
     cfg.yoyDeadP = numOnly(cfg.yoyDeadP);
     cfg.yoyHurtDir = cfg.yoyHurtDir === 'down' ? 'down' : 'up';
     cfg.yoyDeadDir = cfg.yoyDeadDir === 'down' ? 'down' : 'up';
+    /* 本周那一套同规：数字只留数字，方向只认 up / down。新键没有历史包袱，
+       所以不参与上面那段老句子拆解——只做清洗。 */
+    cfg.weekCasHurt = numOnly(cfg.weekCasHurt);
+    cfg.weekCasDead = numOnly(cfg.weekCasDead);
+    cfg.weekYoyHurtN = numOnly(cfg.weekYoyHurtN);
+    cfg.weekYoyHurtP = numOnly(cfg.weekYoyHurtP);
+    cfg.weekYoyDeadN = numOnly(cfg.weekYoyDeadN);
+    cfg.weekYoyDeadP = numOnly(cfg.weekYoyDeadP);
+    cfg.weekYoyHurtDir = cfg.weekYoyHurtDir === 'down' ? 'down' : 'up';
+    cfg.weekYoyDeadDir = cfg.weekYoyDeadDir === 'down' ? 'down' : 'up';
     /* 导出列按站点那张清单过一遍：云端取回、导入备份都可能带来这一版没有的列名
        （站点删了列、或换了叫法），留着会让 header 拼出一个服务端不认的字段。
        顺序保持用户勾的顺序，重复的只留一次。 */
@@ -725,7 +800,7 @@
   }
 
   Object.assign(HT, {
-    META, NSEG, MAX_TPL, AUTO_KEYS, DEFAULT_TEMPLATES, DEFAULT_CFG, DEFAULT_PROFILE,
+    META, NSEG, MAX_TPL, AUTO_KEYS, DEFAULT_TEMPLATES, DEFAULT_WEEK_TEMPLATES, DEFAULT_CFG, DEFAULT_PROFILE,
     CAS_FIRE_YOY_TEXT,
     normAnchor, normBaseAt, normalizeCfg, normalizeSegments, normTemplates, blocksToText, exportColsOf,
     loadCfg, saveCfg,

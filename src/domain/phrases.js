@@ -62,6 +62,38 @@
   }
 
   /**
+   * 本周伤亡结句。
+   *
+   * 数字两个来源，按顺序取：设置页「每周」那一套（weekCasHurt / weekCasDead）
+   * 优先，留空才用平台本周值。与每日同一条规矩——设置页填的是人对着周报抄的
+   * 数，平台那几个数在报表口径上与上报的对不上，所以平台是兜底不是首选。
+   *
+   * 每日那两格（casHurt / casDead）是**今年以来累计**，不参与这里：
+   * 拿累计数写一周的伤亡，等于把「53 人受伤」说成一星期的。
+   *
+   * 文风与每日那句不同：周报写「全市火灾无人员伤亡。」——
+   * 主语是「全市火灾」，不是「火灾」。这一句出现在「…占比66.84%）」之后，
+   * 一个「全市」把主语从队伍换回辖区，读起来才接得上。
+   */
+  function weekCasSentence(cfg, week) {
+    const w = week || {};
+    const c = cfg || {};
+    /* 空 = 这次照抄平台；填了 0 就是 0（0 与「没填」是两件事） */
+    const pick = (v, dft) => {
+      const s = String(v == null ? '' : v).trim();
+      if (s) { const n = Number(s); if (Number.isFinite(n)) return n; }
+      return Number.isFinite(dft) ? dft : null;
+    };
+    const h = pick(c.weekCasHurt, w.hurt);
+    const d = pick(c.weekCasDead, w.dead);
+    if (h === null || d === null) return '〔未取到：本周伤亡人数〕';
+    if (!h && !d) return '全市火灾无人员伤亡。';
+    if (!h) return `全市火灾未造成人员受伤，造成${d}人死亡。`;
+    if (!d) return `全市火灾造成${h}人受伤，未造成人员死亡。`;
+    return `全市火灾造成${h}人受伤，${d}人死亡。`;
+  }
+
+  /**
    * 「，伤人数同比减少3人（下降2.1%），亡人数同比增加1人」
    *
    * 方向只由设置页那个「增加 / 减少」按钮给，**不按数值符号判**——
@@ -69,23 +101,31 @@
    * （那个的方向只写在 report 原文的字面里，按符号判必有一半月份写反）。
    * 人填的按按钮走，永远不会反。
    * 某一侧没填人数就整侧不出现；两侧都没填返回空串，让模板自然衔接。
+   *
+   * @param {object} cfg
+   * @param {{sep?:string, pct?:boolean}} [opt]
+   *   sep 两侧之间的分隔（默认「，」；周报用「、」）
+   *   pct=false 不写括号里的百分比（周报那句不写）
    */
-  function casYoySentence(cfg) {
+  function casYoySentence(cfg, opt) {
     const c = cfg || {};
+    const o = opt || {};
+    const sep = o.sep || '，';
+    const withPct = o.pct !== false;
     const one = (who, dir, n, p) => {
       const num = String(n == null ? '' : n).trim();
       if (!num) return '';
       const up = dir !== 'down';
       let s = who + '人数同比' + (up ? '增加' : '减少') + num + '人';
       const pc = String(p == null ? '' : p).trim();
-      if (pc) s += '（' + (up ? '上升' : '下降') + pc + '%）';
+      if (pc && withPct) s += '（' + (up ? '上升' : '下降') + pc + '%）';
       return s;
     };
     const parts = [
       one('伤', c.yoyHurtDir, c.yoyHurtN, c.yoyHurtP),
       one('亡', c.yoyDeadDir, c.yoyDeadN, c.yoyDeadP)
     ].filter(Boolean);
-    return parts.length ? '，' + parts.join('，') : '';
+    return parts.length ? '，' + parts.join(sep) : '';
   }
 
   /**
@@ -95,6 +135,15 @@
    */
   function tplFacts(c) {
     const y = c.ytd, d = c.day, e = c.det, ty = c.ty, yo = c.yoy, cfg = c.cfg;
+
+    /* 每周那一套数（1.12.0）：键名与每日那套一一对应，只是前缀不同。
+       摊成小对象是为了让 casYoySentence 这类"读 cfg 键"的函数原样复用——
+       它们不关心这套数来自哪一组输入框。 */
+    const wk = {
+      casHurt: cfg.weekCasHurt, casDead: cfg.weekCasDead,
+      yoyHurtDir: cfg.weekYoyHurtDir, yoyHurtN: cfg.weekYoyHurtN, yoyHurtP: cfg.weekYoyHurtP,
+      yoyDeadDir: cfg.weekYoyDeadDir, yoyDeadN: cfg.weekYoyDeadN, yoyDeadP: cfg.weekYoyDeadP
+    };
 
     /* ── 有效条目同比 ────────────────────────────────────
        分母是**去年年初至今**的有效累计，按同一窗口从平台查回来的（以 W.YTDL 取数）。
@@ -161,7 +210,9 @@
 
     return {
       /* 时间 */
-      yoyYear: c.W.DAY.s.getFullYear() - 1,
+      /* 去年年份取窗口**右端**那一年再减一：日报跨年那天（12月31日18时至1月1日
+         18时）起点还在去年，按起点算会把「同比2025年」写成「同比2024年」。 */
+      yoyYear: (c.W.DAY || c.W.WEEK).e.getFullYear() - 1,
       /* 段首那句的日期不在这里出：它是模板里的 {{f:W.DAY.e|...}} 标签，
          写法（11月11日 / 2026年11月11日 / 11/11）由标签本身决定。
          以前这里按 cfg.docDate 拼一个带逗号的串，实际上是"第二个地方决定同一件事"。
@@ -180,6 +231,15 @@
          这句接在人数结句后面，所以自带前导逗号；两侧都没填时返回空串，
          模板里「有效条目同比x。」照样读得通。 */
       casYoyX: casYoySentence(cfg),
+      /* 周报用的一对：本周伤亡结句与本周伤亡同比，**只读每周那一套数**
+         （weekCas* / weekYoy*），与上面两格（今年以来累计）互不影响。
+         本年那半句仍用上面两个成品串，所以两套数不会在两处漂开。
+
+         两句取的键名不同：结句那句直接读主配置的 weekCasHurt / weekCasDead，
+         同比那句则把 weekYoy* 摊成 wk 交给 casYoySentence——它读的是不带前缀的
+         键（casHurt / yoyHurtN），摊一层比在它内部再加一套分支省事。 */
+      wkCasualty: weekCasSentence(cfg, c.week),
+      wkCasYoy: casYoySentence(wk, { pct: false, sep: '、' }),
       /* 有效条目同比：今年 YTD 有效比**去年 YTD 有效**，两个数都按同一窗口
          从平台实查（后者见 report.js 的 ytdLast 数据源）。
          分母取不到时退回「同比x」，出稿人自己填——宁缺毋滥。 */
@@ -209,6 +269,6 @@
   }
 
   Object.assign(HT, {
-    tplFacts, attachPhrases, casNumbers, casSentence, casYoySentence
+    tplFacts, attachPhrases, casNumbers, casSentence, casYoySentence, weekCasSentence
   });
 })(typeof window !== 'undefined' ? window : globalThis);

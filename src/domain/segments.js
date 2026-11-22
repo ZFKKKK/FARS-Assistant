@@ -263,8 +263,23 @@
    * 这里只负责：把正文里的占位符交给 template.js 渲染、把 needs 汇总去重。
    * @param {object} cfg normalizeCfg 之后的配置
    */
+  /**
+   * 这一轮该用哪一套模板。
+   *
+   * 每日与每周是**两套模板**，不是一套模板里的两段：日报四段、周报两段，
+   * 段落数与标题都不一样，塞进一个列表里只会让人每次生成前先去勾选半天。
+   * 两套共用同一份归一化（config.js 的 normTemplates）与同一个编辑器，
+   * 所以字段、写法、插入菜单完全一致，切换周期不改变任何编辑能力。
+   */
+  function tplListOf(cfg) {
+    if (!cfg) return HT.DEFAULT_TEMPLATES || [];
+    const week = cfg.period === 'week';
+    const own = week ? cfg.weekTemplates : cfg.templates;
+    return own || (week ? HT.DEFAULT_WEEK_TEMPLATES : HT.DEFAULT_TEMPLATES) || [];
+  }
+
   function buildSegments(cfg) {
-    const tpls = (cfg && cfg.templates) || HT.DEFAULT_TEMPLATES || [];
+    const tpls = tplListOf(cfg);
     return tpls.filter(t => t.on !== false).map((t, i) => {
       const text = String(t.text == null ? '' : t.text);
       return {
@@ -282,6 +297,6 @@
   Object.assign(HT, {
     AUTO, TYPE_DEFS, yoyWord,
     dirOf, yoyDirWord, yoyPlain,
-    buildSegments
+    tplListOf, buildSegments
   });
 })(typeof window !== 'undefined' ? window : globalThis);

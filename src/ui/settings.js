@@ -167,8 +167,17 @@
       coreSel = String(cfg.coreTowns || '').split('、').map(s => s.trim()).filter(Boolean);
       paintCore();
       paintDirRows();
-      /* 整份换给编辑器，它会自己收掉编辑态——切档案时不该留着上一份的编辑区 */
-      ed.load(cfg.templates);
+      /* 伤亡那组也先给**正在用的**那一套：与模板同一个道理，出周报那几天
+         进来就是本周的四个数，不必先点一下切换。 */
+      casShow(cfg.period === 'week' ? 'week' : 'day');
+      /* 两套模板各留一份在内存里，编辑器只装当前这一套。
+         为什么不是"编哪套就从 cfg 读哪套"：切过去点几下、切回来再点保存时，
+         另一套得原样交回去——每次都从 cfg 读，等于把上一次的改动扔掉。 */
+      tpDay = (cfg.templates || []).slice();
+      tpWeek = (cfg.weekTemplates || []).slice();
+      /* 打开时先给你**正在用的**那一套：出周报那几天进来就是周模板，
+         不必先点一下切换。 */
+      if (ed) tpLoad(cfg.period === 'week' ? 'week' : 'day');
       msg('');
     }
 
@@ -374,6 +383,54 @@
        再也看不到 tplOn / edit / up / down / del 这些动作了。 */
     const ed = HT.mountEditor({ box: tplsBox, pop, openPop, closePop, msg });
 
+    /* ── 两套模板：每日 / 每周（1.12.0）────────────────────────
+       编辑器一次只编一套，所以这里持有两份列表：
+         tpDay / tpWeek —— 内存里的两份；
+         tpSet           —— 现在编辑器里装的是哪一套。
+       切换、保存都只在这三个变量上动，界面上那颗分段按钮只负责改 tpSet。
+       另一套始终原样留着——切过去改两笔、切回来再保存，不该把第一套扔掉。 */
+    let tpSet = 'day';
+    let tpDay = [];
+    let tpWeek = [];
+
+    const tpListOf = k => (k === 'week' ? tpWeek : tpDay);
+
+    /** 把编辑器里这一套抄回内存（不落盘） */
+    function tpStash() {
+      if (!ed) return;
+      const list = ed.value().map(t => ({
+        id: t.id, title: t.title, on: t.on, text: String(t.text || '')
+      }));
+      if (tpSet === 'week') tpWeek = list; else tpDay = list;
+    }
+
+    /** 分段按钮的高亮跟着 tpSet 走 */
+    function tpPaintSeg() {
+      root.querySelectorAll('[data-act="tplSet"]').forEach(b => {
+        b.classList.toggle('on', b.getAttribute('data-set') === tpSet);
+      });
+    }
+
+    /** 换成另一套：先把现在这套收回去，再装新的 */
+    function tpLoad(k) {
+      tpSet = k === 'week' ? 'week' : 'day';
+      const list = tpListOf(tpSet);
+      ed.load(list && list.length ? list : (tpSet === 'week'
+        ? HT.DEFAULT_WEEK_TEMPLATES : HT.DEFAULT_TEMPLATES));
+      tpPaintSeg();
+    }
+
+
+    /* ── 伤亡两套：每日 / 每周（1.12.0）────────────────────────
+       两套行同时在 DOM 里（由 schema 的 set 标记），这里只切换"看得见哪一套"。
+       为什么不像模板那样存一份内存副本：模板的编辑区只有一块，换内容就得先收回来；
+       输入框是各自一个，切走的那套值就留在自己的框里，保存时一并收走。 */
+    function casShow(k) {
+      bodyBox.dataset.casset = k === 'week' ? 'week' : 'day';
+      root.querySelectorAll('[data-act="casSet"]').forEach(b => {
+        b.classList.toggle('on', b.getAttribute('data-set') === bodyBox.dataset.casset);
+      });
+    }
 
     /* ── 收集并保存 ─────────────────────────────────────── */
     function collect() {
@@ -419,24 +476,30 @@
         ov[r.cfg2] = p ? String(p.value).trim() : '';
         ov[r.dir] = readDir(r.dir);
       });
+      /* 编辑器里这套先收进内存，再把两份一起交出去：
+         当前这套要过 prune / tooLong（它可能刚被改过），另一套原样带着。 */
+      tpStash();
       const c = Object.assign({}, cfg, ov, {
         coreTowns: coreSel.join('、'),
         /* 不截断（见 editor.js 里 flush 的注释）：超长的段落由下面的 tooLong 拦下来，
            让用户自己删，而不是替他剪一刀然后假装保存成功。 */
-        templates: ed.value().map(t => ({
-          id: t.id, title: t.title, on: t.on, text: String(t.text || '')
-        }))
+        templates: tpDay.map(t => ({ id: t.id, title: t.title, on: t.on, text: String(t.text || '') })),
+        weekTemplates: tpWeek.map(t => ({ id: t.id, title: t.title, on: t.on, text: String(t.text || '') }))
       });
       /* 失效占位符在 domain 层清（那里才知道字段目录）。
-         记下"哪一段掉了哪几个"，只报总数等于让人自己去找半句话。 */
+         记下"哪一段掉了哪几个"，只报总数等于让人自己去找半句话。
+         两套都要清：另一套可能是从老配置一路带过来的，里面的占位符
+         早就撤了，攒着不清迟早某天装进正文。 */
       const drops = [];
-      c.templates.forEach((t, i) => {
-        const r = HT.prune(t.text);
-        t.text = r.text;
-        if (r.dropped) drops.push({ title: t.title || ('第' + (i + 1) + '段'), n: r.dropped, gone: r.gone });
+      [c.templates, c.weekTemplates].forEach(list => {
+        list.forEach((t, i) => {
+          const r = HT.prune(t.text);
+          t.text = r.text;
+          if (r.dropped) drops.push({ title: t.title || ('第' + (i + 1) + '段'), n: r.dropped, gone: r.gone });
+        });
       });
-      const tooLong = c.templates
-        .map((t, i) => ({ i, n: t.text.length, title: t.title || ('第' + (i + 1) + '段') }))
+      const tooLong = c.templates.concat(c.weekTemplates)
+        .map(t => ({ n: t.text.length, title: t.title || '未命名段落' }))
         .filter(x => x.n > HT.TPL_MAX);
       return { cfg: HT.normalizeCfg(c), drops, tooLong };
     }
@@ -655,14 +718,34 @@
          恢复出厂要问一句"其它设置不受影响"——那句话属于设置页的措辞，
          编辑器不负责弹框。 */
       if (act === 'tplAdd') { ed.add(); return; }
+      /* 切编另一套模板。先把当前这套收进内存，否则刚改的字会跟着编辑器一起被换掉。 */
+      if (act === 'tplSet') {
+        const k = b.getAttribute('data-set') === 'week' ? 'week' : 'day';
+        if (k === tpSet) return;
+        tpStash();
+        tpLoad(k);
+        return;
+      }
+      /* 切「伤亡」填哪一套。两套行都在 DOM 里，这里只换可见的那一套，
+         面板那段 §「两套模板」的内存副本逻辑在这儿用不上——
+         切走的那套值仍在自己的输入框里，保存时一并收走。 */
+      if (act === 'casSet') {
+        const k = b.getAttribute('data-set') === 'week' ? 'week' : 'day';
+        casShow(k);
+        return;
+      }
       if (act === 'save') { save(); return; }
       if (act === 'reset') { reset(); return; }
 
-      /* 只重置模板：内勤把某一段改坏了，最需要的是"回到出厂那四段"，
-         而不是连框选区域、字号、屏蔽规则一起重设。 */
+      /* 只重置模板：内勤把某一段改坏了，最需要的是"回到出厂那几段"，
+         而不是连框选区域、字号、屏蔽规则一起重设。
+         只重置**正在编的这一套**——想把周报也恢复出厂，切过去再点一次即可。 */
       if (act === 'tplReset') {
-        if (!confirm('把四段模板恢复成出厂内容？其它设置不受影响，改完仍要点保存。')) return;
-        ed.resetTo(HT.DEFAULT_TEMPLATES);
+        const week = tpSet === 'week';
+        if (!confirm(week
+          ? '把每周两段模板恢复成出厂内容？每日那套与其它设置都不受影响，改完仍要点保存。'
+          : '把每日四段模板恢复成出厂内容？每周那套与其它设置都不受影响，改完仍要点保存。')) return;
+        ed.resetTo(week ? HT.DEFAULT_WEEK_TEMPLATES : HT.DEFAULT_TEMPLATES);
         msg('模板已恢复，记得保存');
         return;
       }
@@ -837,21 +920,6 @@
            否则点"获取安装包"却跳出一个网页，人以为下错了。 */
         get.textContent = /\.zip(\?|$)/i.test(i.url) ? '下载' : '打开页面';
       }
-      /* 「更新说明」：清单 approve 之前用户要判断的正是"改了什么"。
-         以前 notes 取回来了、存进对象、然后谁也没用——白取一趟。
-         只在新版本时出现；多条压成一条 + 条数，全文进 title（不撑破这一行）。 */
-      const notesEl = q('[data-f="verNotes"]');
-      if (notesEl) {
-        const list = (v && Array.isArray(v.notes))
-          ? v.notes.map(x => String(x == null ? '' : x).trim()).filter(Boolean).slice(0, 5)
-          : [];
-        const notesRow = notesEl.closest ? notesEl.closest('.st-row') : null;
-        if (notesRow) notesRow.hidden = !(i.hasNew && list.length);
-        notesEl.textContent = list.length
-          ? (list[0] + (list.length > 1 ? `（共 ${list.length} 条）` : ''))
-          : '';
-        notesEl.title = list.join('\n');
-      }
       /* 「复制地址」与获取按钮同进同出：它只在新版本那一栏有用——下载被安全策略
          拦下时，粘到地址栏手动下是唯一还走得通的路。 */
       if (cp) {
@@ -859,9 +927,6 @@
         if (i.url) cp.dataset.url = i.url;
         cp.title = '把安装包地址复制到剪贴板，粘到浏览器地址栏就能手动下载';
       }
-      /* 「重新加载」是常驻行（见 settings-schema 里的说明）：
-         它不随版本状态显隐——覆盖文件之后运行中的脚本与已加载的清单都还是旧的，
-         没有任何可判定的状态能说明"该重载了"。放常驻，靠 desc 说清在什么时候点。 */
     }
 
     async function updCheck() {

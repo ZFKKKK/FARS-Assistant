@@ -372,7 +372,7 @@
          实测两域通常是同一批记录，本该严格相等；不等就并排摆出来——
          正文那个「无损」正是靠这条等式才敢写成减法。 */
       if (has(d.Jf) && has(d.Fstat) && d.Jf !== d.Fstat) {
-        ck('day.fire', '当日火灾扑救两处一致', false,
+        ck('day.fire', '火灾扑救两处一致', false,
           `警情分类表 ${d.Jf} 起、火灾统计表 ${d.Fstat} 起，差 ${Math.abs(d.Jf - d.Fstat)} 起；`
           + '正文的无损数不可用于核对页面',
           'warn');
@@ -387,7 +387,7 @@
       const ts = ((c.cfg && c.cfg.templates) || []).filter(t => t && t.on !== false);
       const wantsForce = ts.some(t => /yoy\.(curTruck|curPerson)|seg:detail/.test(String(t.text || '')));
       if (wantsForce) {
-        ck('yoy.cd', '当日出动力量已返回', false,
+        ck('yoy.cd', '出动力量已返回', false,
           '两个来源均未取到出动数，正文显示「—」', 'warn');
       }
     }
@@ -398,7 +398,7 @@
        光靠"看正文像不像"不够，让它自己报出来。 */
     if (need.dayHf && c.yoy.curTruck !== null && c.yoy.truckRep !== null && c.yoy.truckRep > 0) {
       const r = c.yoy.curTruck / c.yoy.truckRep;
-      ck('yoy.cdmatch', '当日出动两源同量级', r >= 0.5 && r <= 2,
+      ck('yoy.cdmatch', '出动两源同量级', r >= 0.5 && r <= 2,
         `汇总 ${c.yoy.curTruck} 辆次、报表 ${c.yoy.truckRep} 辆次（相差 ${r.toFixed(2)} 倍）`
           + (r < 0.5 || r > 2 ? '，汇总可能按全警情统计' : ''), 'warn');
     }

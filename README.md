@@ -4,7 +4,7 @@
 
 **浏览器辅助工具：从业务页面整理可视化数据，按模板成文、逐项校验**
 
-[![version](https://img.shields.io/badge/version-1.11.2-2f6fed?style=flat-square)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-1.12.0-2f6fed?style=flat-square)](CHANGELOG.md)
 [![manifest](https://img.shields.io/badge/manifest-v3-34a853?style=flat-square)](manifest.json)
 [![chrome](https://img.shields.io/badge/Chrome-111%2B-4285f4?style=flat-square&logo=googlechrome&logoColor=white)](https://www.google.com/chrome/)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square)](LICENSE)
@@ -39,14 +39,15 @@ Chrome / Edge 扩展（Manifest V3）· 零构建 · 零依赖 · 不经过第�
 
 | 能力 | 说明 |
 |---|---|
-| **多段默认正文** | 默认四段，标题、内容与段数均可改，最多 6 段 |
+| **多段默认正文** | 每日默认四段、每周默认两段，两套各自保存，标题、内容与段数均可改，最多 6 段 |
+| **每日 / 每周** | 面板顶部一颗周期开关：每日取条件时间往前 24 小时，每周取本周一 0 时至条件时间 |
 | **模板即正文** | 句号、填数位置、日期写法全部由模板定义；插入菜单统一一个入口 |
 | **按需取数** | 模板未引用的数据源不发起请求；失败不放大，只重试一次 |
 | **交叉校验** | 20 余项数据自洽与跨表校验（按数据条件触发），红 / 黄 / 绿三态，每条可展开查看判据与处置 |
 | **时间基准可调** | 默认每日固定时刻结算、精确到秒；点面板顶部那一行即可改为任意时刻 |
 | **同比自动计算** | 按去年同窗口实查；特定年份可走内置月度表，分母可溯源 |
 | **复制 / 导出** | 时间区右侧两个动作。复制出纯文本；导出取两份表——火灾清单（明细，列可勾选）与统计报表（分原因分等级汇总）。校验未过时两个都置灰 |
-| **说明内置** | 面板内可查 51 条问答、23 项校验说明、5 条已知问题，按分类浏览或关键词检索 |
+| **说明内置** | 面板内可查 55 条问答、23 项校验说明、5 条已知问题，按分类浏览或关键词检索 |
 | **配置共享** | 所有安装本扩展的浏览器共用一份配置：改完自动上传、打开页面自动取回，无同步码 |
 | **出错留痕** | 记录稳定短码、模块名与版本，减少口述成本 |
 
@@ -180,8 +181,8 @@ Chrome / Edge 扩展（Manifest V3）· 零构建 · 零依赖 · 不经过第�
 ## 版本规范
 
 遵循[语义化版本](https://semver.org/lang/zh-CN/)，格式为 `主版本.次版本.修订号`。
-Git tag 与发布标题写作 `v1.11.2`，其中 `v` 仅为标签前缀，不属于版本号；
-`manifest.json` 内始终为裸版本号 `1.11.2`。
+Git tag 与发布标题写作 `v1.12.0`，其中 `v` 仅为标签前缀，不属于版本号；
+`manifest.json` 内始终为裸版本号 `1.12.0`。
 
 规范要求「先定义公共 API」。本扩展的对外接口只有四项：
 
