@@ -634,23 +634,44 @@
       try { return (el && el.isConnected) ? el.getBoundingClientRect() : null; } catch (e) { return null; }
     }
 
-    function wire(node) {
+    /**
+     * 点击处理**不挂在节点上，挂在文档上按标记委托**。
+     *
+     * 起因是一次实测：点的位置明明是「数据」，只有一圈焦点环，面板不出来，
+     * 站点还弹了「未知错误」。查下来页面上有**两颗**长得一样的入口——
+     * 站点重渲染导航时会把整块 header 用快照重建（innerHTML / 模板复刻），
+     * 我们插进去的那一项被一起复刻：属性都还在，**`addEventListener` 不跟着走**。
+     * 复刻品排在后面、压在上面，人点的正是它，于是"点了没反应"。
+     *
+     * 所以判据从"这个节点上有没有我的监听"换成"这个节点带不带我的标记"：
+     * 只要它还带着 `data-ht-nav`（属性会跟着复刻，监听不会），就归我们处理。
+     * 这也顺带兜住"入口被站点搬去另一个容器"这类情况——搬节点同样会丢监听。
+     */
+    let wired = false;
+    function wire() {
+      if (wired) return;
+      wired = true;
+      const MARKED = '[' + MARK + ']';
+      const hit = e => (e.target && e.target.closest) ? e.target.closest(MARKED) : null;
+
       /* 捕获阶段全拦：站点的点击多半挂在上层容器的委托上，不拦就会顺带触发待办 */
       ['pointerdown', 'pointerup', 'mousedown', 'mouseup'].forEach(t => {
-        node.addEventListener(t, e => e.stopPropagation(), true);
+        document.addEventListener(t, e => { if (hit(e)) e.stopPropagation(); }, true);
       });
-      node.addEventListener('click', e => {
+      document.addEventListener('click', e => {
+        if (!hit(e)) return;
         e.preventDefault();
         e.stopPropagation();
         if (api.onClick) api.onClick();
       }, true);
-      node.addEventListener('keydown', e => {
+      document.addEventListener('keydown', e => {
         if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
+        if (!hit(e)) return;
         e.preventDefault();
         e.stopPropagation();
         if (api.onClick) api.onClick();
       }, true);
-      node.addEventListener('auxclick', e => e.stopPropagation(), true);
+      document.addEventListener('auxclick', e => { if (hit(e)) e.stopPropagation(); }, true);
     }
 
     function note(fact) {
@@ -752,6 +773,18 @@
         api.el = el;
         if (prev && prev !== el) { try { prev.remove(); } catch (e) { } }
         wire(el);
+        /* 只留一颗。上面那条委托能救"被复刻出来的副本"，但两颗叠在同一格时，
+           鼠标命中哪一颗、焦点环画在哪一颗上都不确定，留着只是给下一次
+           "点了没反应"埋雷。删之前先确认自己这颗还在文档里——
+           否则等于把唯一的入口也删掉，页面上就真的什么都没有了。 */
+        try {
+          if (el.isConnected) {
+            const all = document.querySelectorAll('[' + MARK + ']');
+            for (let i = 0; i < all.length; i++) {
+              if (all[i] !== el) all[i].remove();
+            }
+          }
+        } catch (e) { }
         el.setAttribute('data-ht-state', state);
         refreshTip();
         note(kind === 'fallback' ? ('fallback：' + (LAST_MISS || '未找到导航项')) : ('clone=' + kind));
