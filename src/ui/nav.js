@@ -648,30 +648,62 @@
      * 这也顺带兜住"入口被站点搬去另一个容器"这类情况——搬节点同样会丢监听。
      */
     let wired = false;
+    let tookByRect = false;   // 是否曾经靠"位置叠合"接管过点击（只记一次，别刷日志）
     function wire() {
       if (wired) return;
       wired = true;
       const MARKED = '[' + MARK + ']';
-      const hit = e => (e.target && e.target.closest) ? e.target.closest(MARKED) : null;
+
+      /**
+       * 这一下算不算点在我们入口上。
+       *
+       * 两道判据，缺一不可：
+       *   1. 带标记 —— 复刻品属性会跟着走，靠它就能认回来；
+       *   2. **位置叠合** —— 现场实测过一颗连属性都没有的孪生「数据」：它压在上面，
+       *      点下去只有焦点环、面板不动，站点还弹「未知错误」。这种节点我们无从
+       *      识别（没有标记、class 也是站点的），但它和我们的入口占了同一格。
+       *      两个矩形交叠过半，就当是点在这个位置上的「数据」——那一格上除了它
+       *      没有别的东西，接管不会误伤「待办」「消息」（它们与我们只是相邻，
+       *      矩形不相交）。
+       */
+      const take = t => {
+        if (!t || !t.closest) return false;
+        if (t.closest(MARKED)) return true;
+        try {
+          if (!el || !el.isConnected) return false;
+          const a = el.getBoundingClientRect();
+          const b = t.getBoundingClientRect();
+          if (!a.width || !a.height || !b.width || !b.height) return false;
+          const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+          const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+          if (w <= 0 || h <= 0) return false;
+          const small = Math.min(a.width * a.height, b.width * b.height);
+          if (w * h < small * 0.5) return false;
+          /* 命中一次就记一笔：下回有人报「点了没反应」，日志里能直接看出
+             是走到了这条兜底（说明站点又在那儿生了一颗不带属性的孪生） */
+          if (!tookByRect) { tookByRect = true; note('dup-hit'); }
+          return true;
+        } catch (e2) { return false; }
+      };
 
       /* 捕获阶段全拦：站点的点击多半挂在上层容器的委托上，不拦就会顺带触发待办 */
       ['pointerdown', 'pointerup', 'mousedown', 'mouseup'].forEach(t => {
-        document.addEventListener(t, e => { if (hit(e)) e.stopPropagation(); }, true);
+        document.addEventListener(t, e => { if (take(e.target)) e.stopPropagation(); }, true);
       });
       document.addEventListener('click', e => {
-        if (!hit(e)) return;
+        if (!take(e.target)) return;
         e.preventDefault();
         e.stopPropagation();
         if (api.onClick) api.onClick();
       }, true);
       document.addEventListener('keydown', e => {
         if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
-        if (!hit(e)) return;
+        if (!take(e.target)) return;
         e.preventDefault();
         e.stopPropagation();
         if (api.onClick) api.onClick();
       }, true);
-      document.addEventListener('auxclick', e => { if (hit(e)) e.stopPropagation(); }, true);
+      document.addEventListener('auxclick', e => { if (take(e.target)) e.stopPropagation(); }, true);
     }
 
     function note(fact) {
