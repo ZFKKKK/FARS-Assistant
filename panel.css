@@ -287,12 +287,15 @@
 }
 
 /* ══ 面板 ═══════════════════════════════════════════════ */
+/* 1.12.8：时间与动作并进标题栏后，400 放不下（两行时间就要 160 左右）。
+   520 是"条件时间的值不被省略号切掉"的最小宽度；视口更窄时按 vw 收，
+   时间值退回省略号——宁可截断读数，也不让按钮挤出面板。 */
 #ht-panel {
   position: fixed;
   right: 18px;
   bottom: 70px;
   z-index: 2147483647;
-  width: min(400px, calc(100vw - 32px));
+  width: min(560px, calc(100vw - 32px));
   max-height: min(78vh, 700px);
   /* 内容少时高度由内容撑，而设置 / 问答是 inset:0 的覆盖层，父级塌多高它就多高——
      没生成过就点齿轮时只剩一圈空白。给个下限，浮层永远铺得开。
@@ -433,9 +436,7 @@
   transition: left var(--ht-d-snap) var(--ht-e-drag), right var(--ht-d-snap) var(--ht-e-drag),
     bottom var(--ht-d-snap) var(--ht-e-drag), top var(--ht-d-snap) var(--ht-e-drag);
 }
-/* 弹簧留 2px 就够：它的作用是"把右边推到底"，不是占位。
-   给 8px 的 basis 等于每屏白扔 8px——一行标题栏总共才 384。 */
-.ht-sp { flex: 1 1 2px; min-width: 2px; }
+/* 标题栏不再需要弹簧：1.12.8 起两行读数自己 flex 吃掉余量（.ht-range）。 */
 
 /* 产品名与版本号从标题栏撤掉了：名字在入口上，版本在设置页与更新提示里。
    这里不再留样式——留着只会诱使后来人把它加回来。 */
@@ -493,6 +494,13 @@
 .ht-ico.ht-ico-s svg { width: 13px; height: 13px; }
 .ht-ico.ht-ico-s:hover { background: var(--ht-bg-2); color: var(--ht-ink-2); }
 .ht-ico.ht-ico-s.is-off { color: var(--ht-gray-300); }
+/* 复制与导出是"把成品拿走"，比设置/问答/关闭常用一档：
+   盒子仍是 20（标题栏只放得下这一档），明度从墨 4 提到墨 3——
+   六颗按钮全压到墨 4 的话，人第一眼找不到"复制在哪"。 */
+#ht-copy,
+#ht-exp { color: var(--ht-ink-3); }
+#ht-copy:hover,
+#ht-exp:hover { color: var(--ht-ink-1); }
 /* 动作回执：复制 / 导出完成的 1.3 秒里，按钮换成对勾并变绿（失败是叹号 + 红）。
    用语义色令牌，和校验栏「通过」是同一支绿，不另起一套颜色。
    背景也一起给上——只描个绿图标在浅底上太轻，扫一眼会以为只是 hover。 */
@@ -639,41 +647,36 @@
   overscroll-behavior: contain;
 }
 
-/* ── 时间两行 + 高频动作 ─────────────────────────────────
-   左边只回答"取的是哪一段"：基准是这一刻该结的那一笔，查询是这一轮实际取到的。
-   没过点时两行差一天——这比一句"取的是上一周期"更直接，所以右下角那行
-   说明文案可以整块不要了。
-   标签用固定宽度（4.35em）而不是跟着字走：两行必须一长一短也对齐，
-   否则"查询时间"那一列的起点比"基准时间"往右挪半个字，一眼就看出来。
-   右侧留白由 flex 撑开，不做两端分散——时间是从左往右读的，把它推到右边
-   反而不好扫。 */
-.ht-meta {
-  display: flex;
-  align-items: center;
-  gap: var(--ht-s2);
-  flex-wrap: wrap;
-  margin: 0 0 var(--ht-s3);
-}
+/* ── 标题栏里的两行读数（1.12.8）────────────────────────
+   条件时间 / 查询时间原来占主体顶部两行（上面还有一行统计周期、
+   右边还有一行复制导出），正文被压下去 60 多像素。现在它们并进标题栏，
+   仍是上下两行：条件时间是这一轮按哪一刻结算，查询时间是按下查询的那一刻。
+   标签固定宽度（4.05em）：两行的标签同宽，值才对得齐；跟着字走的话，
+   "条件时间"与"查询时间"都是四个字倒还好，字号一变就会错开半个字。
+   字号比正文小一档（t1）——标题栏是"参数区"，读数是配角，动作是主角。 */
 .ht-range {
+  /* 余量全给它：左侧状态靠左、右侧一串动作靠右，中间这段空白正好是标题栏的
+     拖拽区——原来靠 .ht-sp 撑，现在读数自己就能撑开。 */
   flex: 1 1 auto;
-  min-width: 0;
-  max-width: 320px;
+  /* 再窄也不给到 0：低于这个宽度读数就只剩省略号，不如让按钮挤一挤 */
+  min-width: 82px;
+  max-width: none;
   display: block;
-  margin: 0;
+  margin: 0 0 0 auto;
   padding: 0;
 }
 .ht-range .rw {
   display: flex;
   align-items: baseline;
-  gap: var(--ht-s2);
-  min-height: 19px;
+  gap: var(--ht-s1);
+  min-height: 16px;
 }
 .ht-range dt {
   flex: 0 0 auto;
-  width: 4.35em;
-  font-size: var(--ht-t2);
-  line-height: var(--ht-lh-body);
-  color: var(--ht-ink-3);
+  width: 4.05em;
+  font-size: var(--ht-t1);
+  line-height: 16px;
+  color: var(--ht-ink-4);
   white-space: nowrap;
 }
 .ht-range dd {
@@ -681,76 +684,25 @@
   min-width: 0;
   margin: 0;
   text-align: left;
-  font: var(--ht-w-med) var(--ht-t2)/var(--ht-lh-body) var(--ht-mono);
+  font: var(--ht-w-med) var(--ht-t1)/16px var(--ht-mono);
   font-variant-numeric: tabular-nums;
   color: var(--ht-ink-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ht-range .q { color: var(--ht-ink-2); }
+.ht-range .q { color: var(--ht-ink-3); }
 
-/* 统计周期那一行（1.12.0）：两颗按钮，每日 / 每周。
-   与另外两行不同，它不是一行读数而是一个开关，所以：
-     · 居中而不是基线对齐——分段控件的盒子比字高，基线对齐会把整行顶起来；
-     · dd 放开 overflow，否则选中块的投影会被裁掉半圈；
-     · 字号取和读数同一档，高度压到 18px，不把 .ht-meta 撑高一行。 */
-.ht-range .rw-per { align-items: center; }
-.ht-range .rw-per dd { overflow: visible; font: inherit; }
-.ht-per { padding: 1px; gap: 1px; }
+/* 周期开关（每日 / 每周）：紧挨查询按钮，它决定"这一段有多长"，
+   与查询是同一个动作的两半——放一起才读得通"以哪一段、按哪一刻取"。
+   不带「统计周期」四个字：标题栏没有第二行给它，而每日／每周本身已经说明了维度。
+   盒子比读数高一点无所谓，它是控件不是字，居中于标题栏即可。 */
+.ht-per { padding: 1px; gap: 2px; }
 .ht-per button {
-  padding: 0 var(--ht-s2);
-  font-size: var(--ht-t2);
-  line-height: 18px;
+  padding: 0 var(--ht-s1);
+  font-size: var(--ht-t1);
+  line-height: 16px;
 }
-
-/* 高频动作：图标 + 一个动词。放在时间区右侧的空当里，
-   窄的时候整组换到下一行（不压时间、不缩字）。 */
-.ht-acts {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--ht-s1);
-  margin-left: auto;
-}
-.ht-act {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ht-nudge);
-  height: 26px;
-  padding: 0 var(--ht-s2);
-  border: 1px solid var(--ht-line);
-  border-radius: var(--ht-r-sm);
-  background: var(--ht-bg-0);
-  color: var(--ht-ink-2);
-  font: var(--ht-w-med) var(--ht-t3)/1 var(--ht-font);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: color var(--ht-d-press) ease, border-color var(--ht-d-press) ease,
-    background-color var(--ht-d-press) ease;
-}
-.ht-act svg {
-  width: 13px;
-  height: 13px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.1;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.ht-act:hover { color: var(--ht-ink-1); border-color: rgb(var(--ht-line-rgb) / .5); background: var(--ht-bg-1); }
-.ht-act:focus-visible { outline: none; box-shadow: 0 0 0 2px rgb(var(--ht-brand-rgb) / .38); }
-/* 不可点只有一种样子：灰到底、边框不描、光标不顺。悬停仍出那句极简提示。 */
-.ht-act.is-off,
-.ht-act.is-off:hover {
-  color: var(--ht-gray-300);
-  border-color: var(--ht-line);
-  background: transparent;
-  cursor: default;
-}
-.ht-act.ok { color: var(--ht-ok); border-color: var(--ht-ok-w); background: var(--ht-ok-w); }
-.ht-act.bad { color: var(--ht-ba); border-color: var(--ht-ba-w); background: var(--ht-ba-w); }
 
 /* ── 票据小尾巴（挂在标题栏状态字后面）─────────────────────
    只在"票还剩不到五分钟"时出现三个字（`剩 4 分`），平时这个位置是空的，
@@ -783,7 +735,7 @@
   padding: 0;
   border: 0;
   background: none;
-  font: var(--ht-w-med) var(--ht-t2)/var(--ht-lh-body) var(--ht-mono);
+  font: var(--ht-w-med) var(--ht-t1)/16px var(--ht-mono);
   font-variant-numeric: inherit;
   color: inherit;
   cursor: pointer;
@@ -1389,9 +1341,9 @@
 /* 标题栏收起了，它下沿那条 2px 进度线也得跟着收。
    否则专注态的顶上会留一道横条——不是任何东西的一部分，就是标题栏的残边。 */
 #ht-panel.is-focus .ht-hline { display: none; }
-/* 专注时顶上那几块一并收起：时间两行、复制/导出、校验栏都不属于"改这一段"。
-   专注态右侧自带「复制这一段 / A− / A+」，所以整块 .ht-meta 都能让位。 */
-#ht-panel.is-focus .ht-meta,
+/* 专注时校验栏也不属于"改这一段"，一并收起。
+   时间与复制/导出已经从 1.12.8 起并进标题栏，标题栏整块收掉时它们跟着走，
+   这里不再需要单独放行——那条 .ht-meta 规则删掉了，别再加回来。 */
 #ht-panel.is-focus .ht-ckbar,
 #ht-panel.is-focus .ht-cksub,
 #ht-panel.is-focus .ht-checks { display: none; }

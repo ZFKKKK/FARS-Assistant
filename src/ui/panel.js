@@ -58,16 +58,32 @@
   const PANEL_HTML = `
     <div id="ht-panel" role="dialog" aria-label="简报助手" tabindex="-1" inert>
       <div class="ht-head" id="ht-head">
-        <!-- 标题栏只留两样：左边一个圆圈图标加三个字说状态，右边一个查询加三个图标。
+        <!-- 标题栏只留两样：左边一个圆圈图标加三个字说状态，右边一串动作。
              产品名与版本号撤掉了——面板是从站点导航点进来的，名字已经写在入口上；
              版本号在设置页与更新提示里，占在这里只会把动作挤向两边。 -->
         <button class="stb" id="ht-st" type="button" aria-disabled="true"
                 aria-expanded="false" aria-controls="ht-ckpop">
           <i class="dt" id="ht-sti" aria-hidden="true">${HT.ICON.ckDots}</i><b id="ht-stb">检测中</b><i class="ht-sts" id="ht-sts" hidden></i>
         </button>
-        <span class="ht-sp"></span>
+        <!-- 1.12.8：时间与拿走成品的动作全部并进标题栏。
+             原来「统计周期 / 条件时间 / 查询时间」单独占主体顶部两行、复制导出再占一行，
+             正文被压下去 60 多像素；现在按"读 → 定 → 取 → 拿"排成一条：
+             条件时间与查询时间（仍是上下两行、仍是正文用的那两个值）→ 周期开关
+             → 查询 → 复制 / 导出 → 设置 / 问答 / 关闭。
+             除时间读数外一律不给文字：标题栏宽度只够图标，
+             中文标签会把查询挤到中间去（见 panel.css 里 .ht-head 的注释）。
+             内容由 showMeta() 现画：周期与条件时间都要跟着配置变，
+             写在模板里就等于同时有两个地方定义同一件事。 -->
+        <dl class="ht-range" id="ht-range"></dl>
+        <span class="ht-seg ht-per" id="ht-per" role="group" aria-label="统计周期"></span>
         <button class="ht-ico ht-gen" id="ht-gen" type="button" title="按条件时间取数并成文"
                 aria-label="查询" aria-disabled="true">${HT.ICON.search}</button>
+        <!-- 拿走成品：复制全文 / 导出（清单或统计报表二选一）。只用图标，
+             动词退进 aria-label 与悬停提示——标题栏里已经有六颗按钮。 -->
+        <button class="ht-ico" id="ht-copy" type="button" title="复制全部"
+                aria-label="复制全部文字" aria-disabled="true">${HT.ICON.copy}</button>
+        <button class="ht-ico" id="ht-exp" type="button" title="导出报表" aria-label="导出报表"
+                aria-haspopup="menu" aria-expanded="false" aria-disabled="true">${HT.ICON.fileDown}</button>
         <!-- 次要功能收在右上角一组，只用图标、压到墨 4：
              标题栏只留一个被强调的动作（查询），其余靠位置与明度退到后面。 -->
         <span class="ht-minor" id="ht-minor">
@@ -105,21 +121,8 @@
       </div>
       <div class="ht-hline" id="ht-hline"><i class="ht-hbar" id="ht-bar"></i></div>
       <div class="ht-body">
-        <!-- 时间三行 + 高频动作一组。左边三行：统计周期、条件时间、查询时间。
-             条件时间是这一轮取数用的时间条件，查询时间是按下查询的那一刻
-             （同一次取数只写一次，不逐秒跳）。右边是拿走成品的两个动作，
-             图标加一个动词，其余留给悬停。
-             三行内容都由 showMeta() 现画：周期与条件时间都要跟着配置变，
-             写在模板里就等于同时有两个地方定义同一件事。 -->
-        <div class="ht-meta">
-          <dl class="ht-range" id="ht-range"></dl>
-          <div class="ht-acts">
-            <button class="ht-act" id="ht-copy" type="button" title="复制全部" aria-label="复制全部文字"
-                    aria-disabled="true">${HT.ICON.copy}<span>复制</span></button>
-            <button class="ht-act" id="ht-exp" type="button" title="导出报表" aria-label="导出报表"
-                    aria-haspopup="menu" aria-expanded="false" aria-disabled="true">${HT.ICON.fileDown}<span>导出</span></button>
-          </div>
-        </div>
+        <!-- 主体里不再有"时间行 + 复制导出"那一块：1.12.8 起它们全在标题栏，
+             这里直接从正文开始。面板宽度也随之为标题栏加宽（见 panel.css #ht-panel）。 -->
         <div id="ht-out"><div class="ht-empty">${HT.ICON.ghost}<span>点查询图标取数并成文</span></div></div>
         <div class="ht-faq" id="ht-faq" hidden>
           <div class="fq-head">
@@ -166,7 +169,7 @@
        宿主）时，明确说出"缺哪个"，而不是在下面某一行抛一个没有上下文的
        TypeError。弹出点由 nav.js 兜住——那边会把入口置为不可用并记一条 UI-MOUNT，
        而不是让整个扩展一起白。 */
-    const NEED = ['ht-panel', 'ht-range', 'ht-hline', 'ht-bar', 'ht-out',
+    const NEED = ['ht-panel', 'ht-range', 'ht-per', 'ht-hline', 'ht-bar', 'ht-out',
       'ht-ckpop', 'ht-ckic', 'ht-checks', 'ht-ckrt', 'ht-hint', 'ht-st', 'ht-stb', 'ht-sts',
       'ht-gen', 'ht-copy', 'ht-exp', 'ht-expmenu', 'ht-faq', 'ht-fqinput', 'ht-fqnav', 'ht-fqlist', 'ht-fqcnt',
       'ht-help', 'ht-set', 'ht-setview', 'ht-cfg', 'ht-close'];
@@ -175,6 +178,9 @@
     const panel = $('ht-panel');
     const head = panel.querySelector('.ht-head');
     const rangeBox = $('ht-range');
+    /* 周期开关的容器在标题栏里（1.12.8）；它原来跟着条件时间一起由 showMeta 画在
+       主体顶部，现在两处分开画：读数和开关各有各的位置。 */
+    const perBox = $('ht-per');
     const hline = $('ht-hline');
     const bar = $('ht-bar');
     const outBox = $('ht-out');
@@ -926,23 +932,26 @@
       }
       const per = periodOf();
       rangeBox.classList.remove('is-edit');
+      /* 标题栏里只有两行读数，都是"这一轮取的是哪一段"：
+           条件时间  这一轮按哪一刻结算（点它可改，改完下次取数生效）
+           查询时间  真正按下查询的那一刻（同一次取数只写一次，不逐秒跳）
+         统计周期不在这里——它是开关不是读数，紧挨着查询按钮放（1.12.8）。
+         两行都交给 showMeta 现画：窗口跟着条件时间与周期一起变。 */
       rangeBox.innerHTML =
-        /* 统计周期一行在第一行：它是"这一段到底多长"的前提，
-           条件时间与查询时间都建立在它之上。两颗按钮就是两套模板的开关，
-           切换会把这一行上面那段空话换成对应的窗口（当日 24 小时 / 本周一至今）。 */
-        '<div class="rw rw-per"><dt>统计周期</dt><dd>' +
-        '<span class="ht-seg ht-per" id="ht-per" role="group" aria-label="统计周期">' +
-        '<button type="button" data-per="day"' + (per === 'day' ? ' class="on"' : '') +
-        ' title="当日：条件时间往前 24 小时">每日</button>' +
-        '<button type="button" data-per="week"' + (per === 'week' ? ' class="on"' : '') +
-        ' title="每周：本周一 0 时至条件时间">每周</button>' +
-        '</span></dd></div>' +
         '<div class="rw"><dt>条件时间</dt><dd title="' + esc(W.dayRange) + '">' +
         `<button type="button" id="ht-base" class="ht-base${W.explicit ? ' is-set' : ''}"` +
         ' title="点这里改：取数按这一刻结算">' +
         `${esc(W.queryText)}<i aria-hidden="true">▾</i></button></dd></div>` +
         '<div class="rw"><dt>查询时间</dt><dd>' +
         `<span class="q">${esc(queryAtText())}</span></dd></div>`;
+      /* 周期开关：两颗按钮就是两套模板的开关，切换会把窗口换成对应的那一段
+         （当日 24 小时 / 本周一至今）。不带「统计周期」四个字——
+         标题栏没有第二行给它，而"每日｜每周"本身已经说明了维度。 */
+      perBox.innerHTML =
+        '<button type="button" data-per="day"' + (per === 'day' ? ' class="on"' : '') +
+        ' title="当日：条件时间往前 24 小时">每日</button>' +
+        '<button type="button" data-per="week"' + (per === 'week' ? ' class="on"' : '') +
+        ' title="每周：本周一 0 时至条件时间">每周</button>';
       /* 下拉上沿贴着标题栏下沿：标题栏高度随字号会变，写死在 CSS 里
          遇到大字号就会压住状态那一行，所以按实测高度挪。 */
       ckPop.style.top = (head.offsetHeight + 2) + 'px';
