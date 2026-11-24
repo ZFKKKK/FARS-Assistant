@@ -323,7 +323,23 @@
       hintEl.style.left = left + 'px';
       hintEl.style.top = top + 'px';
       clearTimeout(hintTimer);
-      hintTimer = setTimeout(() => hintEl.classList.remove('show'), 1600);
+      hintTimer = setTimeout(hideHint, 1600);
+    }
+
+    /** 收掉提示条时必须把位置一起归零。
+        它是绝对定位的：只摘 .show 只是变成 opacity 0，盒子仍在原来那个 left 上，
+        依旧算进面板的滚动范围——窗口一窄，它就把面板撑出一条横向滚动条
+        （实测 448 宽的面板被一条 226 宽的旧提示撑到 505）。
+        淡出留 240ms：等过渡走完再挪位置，别让人看见它"跳"回左上角。 */
+    function hideHint(now) {
+      hintEl.classList.remove('show');
+      const clear = () => {
+        if (hintEl.classList.contains('show')) return;
+        hintEl.style.left = '0px';
+        hintEl.style.top = '0px';
+      };
+      if (now) clear();
+      else setTimeout(clear, 240);
     }
 
     /* 空态文案要跟着状态走：没到截点时点「生成」拿到的是上一个周期，
@@ -598,8 +614,9 @@
       /* 瞬时提示是按"按下那一刻的标题栏宽度"算的左偏移（见 hint），
          窗口一变那个数就过期了——窄下来之后它会顶出面板右侧，
          把整块面板撑出一条横向滚动条，看起来像面板坏了。
-         它只活 1.6 秒，缩放时直接收掉比重新算位置更省事。 */
-      hintEl.classList.remove('show');
+         它只活 1.6 秒，缩放时直接收掉并归零位置（hideHint(true)），
+         比重新算一遍便宜。 */
+      hideHint(true);
       clearTimeout(fitTimer);
       fitTimer = setTimeout(() => {
         if (!isOpen() && !panelPos) return;
