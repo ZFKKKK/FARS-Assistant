@@ -970,10 +970,24 @@
      判据只用 DOM。内容脚本各在各的隔离世界里，DOM 是共用的，
      所以这条判据跨扩展同样成立。**不抢、不删对方的节点**——
      删掉会让对方的 MutationObserver 立刻补回来，两份互相拆台比多一份更糟。
-     让位的一方安静退出，并留一句人话告诉使用者该去删哪张卡。 */
+     让位的一方安静退出，并留一句人话告诉使用者该去删哪张卡。
+
+     ── 判据必须窄到"只认我们自己造的东西"（1.12.7）──────────────
+     上一版拿裸的 `[data-ht-nav]` 与 `#ht-root` 判，看着直白，实则赌
+     "这两个名字在全网只有我们在用"。站点自己的组件只要恰好带一个同名属性，
+     我们就会对着它让位——**表现和"没装扩展"一模一样**：没有入口、没有面板、
+     没有报错，连一句诊断都没有（守卫在装 obs 之前就 return 了）。
+     所以改成两条硬证据，缺一不可：
+       ① 宿主里得有影子根里的面板——活的另一份才建得出来；
+       ② 入口节点的标记值必须是 `1` / `fallback`，且带 `aria-haspopup="dialog"`
+          ——这三样都是本文件写进去的字面量，页面上撞不齐。
+     宁可让极少数"另一份刚挂一半"的场合漏判（后果是多一套 UI，看得见），
+     也不要因为别人的一个属性把整个扩展判死（后果是静默消失，看不见）。 */
   const twinHost = document.getElementById('ht-root');
-  const twinNav = document.querySelector('[' + MARK + ']');
-  if (twinHost || twinNav) {
+  const twinLive = !!(twinHost && twinHost.shadowRoot
+    && twinHost.shadowRoot.getElementById('ht-panel'));
+  const twinNav = document.querySelector('[data-ht-nav][aria-haspopup="dialog"]');
+  if (twinLive || twinNav) {
     try {
       document.documentElement.setAttribute('data-ht-dup', (HT.RELEASE && HT.RELEASE.version) || '?');
     } catch (e) { }
