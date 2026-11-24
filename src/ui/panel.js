@@ -954,10 +954,30 @@
         那样以后加第三种周期（比如月度）时要改十几处。 */
     const periodOf = () => (cfg && cfg.period === 'week' ? 'week' : 'day');
 
+    /** 「日报 / 周报」。导出成功的提示里要说清这一份是哪套周期导的：
+        两者窗口常常落在同一个日期段，光看文件名分不出来。 */
+    const perCn = () => (periodOf() === 'week' ? '周报' : '日报');
+
+    /** 最近一次取数用的那一刻。读数以它为准，不跟墙钟走。
+     *
+     *  为什么需要它：截点轮询（pollAnchor）每秒重画一遍标题栏，而墙钟一跨过
+     *  18:00，「条件时间」就自己往后跳一天——正文还是上一轮取的 11-23 那一段，
+     *  读数却已经写着 11-24，两句并排放着各说各的（2026-11-24 实测：
+     *  周报查询途中正好跨过 18:00，导出的文件名是 11.23-11.23，
+     *  而面板上写着 11-24 18 时）。
+     *  读数是「这一轮取的是哪一段」，所以它跟本轮走；状态字才是「现在能不能查」，
+     *  那个继续跟墙钟（refreshAnchor 负责）。 */
+    let roundNow = null;
+    const metaAt = () => (lastRun && roundNow ? roundNow : new Date());
+
+    /** 画标题栏两行读数与周期开关。
+     *  窗口按 metaAt() 算：有稿按出稿那一刻，没稿按现在。
+     *  改了条件时间/周期的地方要把 roundNow 推到当下——那一刻的窗口还没取过，
+     *  读数该显示"下一轮会取哪一段"，而不是刚取完的那一段。 */
     function showMeta() {
       let W;
       try {
-        W = HT.buildWindows(new Date(), cfg, periodOf());
+        W = HT.buildWindows(metaAt(), cfg, periodOf());
       } catch (e) {
         rangeBox.innerHTML = '<dt>条件时间</dt><dd>时间配置有误</dd>';
         return;
@@ -1010,7 +1030,8 @@
      *  浮层宽 236、高约 84，右边放不下就往左收，绝不给自己拉出横向滚动条。 */
     function openBaseEdit() {
       let W;
-      try { W = HT.buildWindows(new Date(), cfg, periodOf()); } catch (e) { return; }
+      /* 与读数同一个时刻：读数写着 11-23 18 时，点开就该是 11-23 18 时 */
+      try { W = HT.buildWindows(metaAt(), cfg, periodOf()); } catch (e) { return; }
       const rw = rangeBox.querySelector('.rw');
       const dd = rw && rw.querySelector('dd');
       if (!rw || !dd) { showMeta(); return; }
@@ -1070,6 +1091,9 @@
       }
       /* 窗口变了，上一次取数的缓存必须作废——否则点刷新拿回来的还是旧窗口的数 */
       HT.clearCache();
+      /* 改的是"下一轮按哪一刻结算"，读数要跟着走到新值：
+         把 roundNow 推到当下，metaAt() 才不会还拿上一轮那一刻重画读数。 */
+      roundNow = new Date();
       showMeta();
       refreshEmpty();
       refreshAnchor();
@@ -1100,6 +1124,10 @@
         return;
       }
       HT.clearCache();
+      /* 周期换了 = 下一轮要取的是另一段，读数立刻按现在的时刻算。
+         不推 roundNow 的话，pollAnchor 与 storage 回调会拿上一轮的时刻重画，
+         刚切过去的"周"在读数里看不出来。 */
+      roundNow = new Date();
       showMeta();
       if (lastRun && !busy) {
         /* 不提示"已切换"——马上就开始取数了，进度条本身就在说这件事 */
@@ -1252,9 +1280,13 @@
          正文与刚才一字不差（2026-11-16 实测：用户点刷新以为没反应）。
          只在这里清、不在 http 层清：run 内部多个源共用同一响应，过程中仍该命中，
          否则同一次出稿会把 JQ_01 拉两遍。 */
+      /* 这一轮按哪一刻算窗口，只在这里取一次：run 用它取数、标题栏用它显示、
+         导出用它命名文件——三处必须是同一刻，否则跨过 18:00 就各说各的。 */
+      const now = new Date();
+      roundNow = now;
       HT.clearCache();
       const r = await HT.run({
-        now: new Date(), cfg,
+        now, cfg,
         /* 周期显式传下去：run 内以调用方为准（配置刚改、还没读回来的那一瞬
            也按面板上现在选的那个跑），窗口与模板都跟着它走。 */
         period: periodOf(),
@@ -1732,7 +1764,10 @@
         /* 下载这件事浏览器有自己的下载条，但它在页面底部、常常在视野外；
            按钮这次换对勾 + 变绿，是唯一发生在"刚点的那一下"上的确认。 */
         HT.flashBtn(btnExp, '已导出', true);
-        hint(`已导出 ${got.name}`, btnExp);
+        /* 带上"日报 / 周报"：两者窗口常常落在同一个日期段（周窗口 11-23 0 时起、
+           日窗口 11-23 18 时起，都是 11.23-11.24），文件名一模一样，
+           浏览器只会在后面加个 (1)——事后分不清哪份是哪份。 */
+        hint(`已导出 ${perCn()} ${got.name}`, btnExp);
       } catch (e) {
         HT.flashBtn(btnExp, '导出失败', false);
         const info = HT.errInfo(e);
@@ -1757,15 +1792,22 @@
       hint('正在导出…', btnExp);
       try {
         const got = await HT.fetchReportStat(win);
+        /* 站点回的名字不带区间（`重庆市分原因分等级火灾情况统计表`），
+           日/周两份完全同名——明细清单至少还会被浏览器加上 (1)，
+           报表连这个区别都没有，过两天打开文件夹根本认不出哪份是周报。
+           这里按本轮实际取的那一段补上，写法与明细清单一致。 */
+        const base = got.name.replace(/\.xlsx$/i, '');
+        const span = HT.fmtDot(win.s) + '-' + HT.fmtDot(win.e);
+        const title = /（[^（）]*）$/.test(base) ? base : `${base}（${span}）`;
         const r = await HT.pageExport({
           /* 页面那个导出函数自己补扩展名：传标题，不传文件名 */
-          title: got.name.replace(/\.xlsx$/i, ''),
+          title,
           head: got.head, result: got.result, merges: got.merges,
           leftLine: got.leftLine,
           rangeStartRow: got.rangeStartRow, rangeStartCol: got.rangeStartCol
         });
         HT.flashBtn(btnExp, '已导出', true);
-        hint(`已导出 ${r.name || got.name}`, btnExp);
+        hint(`已导出 ${perCn()} ${r.name || title + '.xlsx'}`, btnExp);
       } catch (e) {
         HT.flashBtn(btnExp, '导出失败', false);
         const info = HT.errInfo(e);

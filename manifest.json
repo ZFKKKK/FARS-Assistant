@@ -3,7 +3,7 @@
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvnIwDG951MXpimZILc/pWYGeY47sEpQlBOdOWxX+yD8kgHxArWWZVWdRyaNtsGtiUjBc0W4Yz0OV/pE+axJU3e1gpjo+nGwCQWdrE28j2HNNJTA+Jld5gxc4msNFT4SwmeS4allrhz5eHCsiZWMgIltwQIPtba58slePmvf/UxD4srXmYvQKRd6p5VAq8LkVBiEpOmPzqowDBtyDvC40oyaSNP7BE5GA943UELm0b8pkeJaHDBh1qk/TAs0D1widNo2wTtDJcDAT9sdrv8oudv0uQ+MtyKvA/U7IAWliOpczgK+9+3fEpysm/zKjDgt+y/Nroy5QXNQZpQ5hsG9bWQIDAQAB",
   "name": "简报助手",
   "short_name": "简报助手",
-  "version": "1.12.11",
+  "version": "1.12.12",
   "description": "在业务页面上按模板整理可视化数据并生成为文字稿：自由文本模板、按需取数、多项交叉校验、精确到秒的时间基准、一键取回火灾明细与统计报表。",
   "author": "FARS-Assistant",
   "minimum_chrome_version": "111",
