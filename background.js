@@ -619,6 +619,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || !msg.type) return;
   if (msg.type === 'openOptions') { chrome.runtime.openOptionsPage(); return; }
 
+  /* 内容脚本出错时催一次上报。
+     它自己发不出去：面板没开就没有 why=panel，心跳一天只发一条，而"面板打不开"
+     恰好是最需要日志的那一类故障——（1.12.2 与 1.12.3）就是这样静默两版的。
+     节流在内容脚本那边做（20 秒一次），额度与 tgFlush 共用（一天 20 条）。 */
+  if (msg.type === 'diagFlush') {
+    tgFlush('err').then(r => sendResponse(r), () => sendResponse({ ok: false }));
+    return true;
+  }
+
   /* 在**页面上下文**里跑一段扩展内的脚本（MAIN world）。
      统计报表那张 xlsx 是网页前端那个导出模块拼的（见 page/rep.js 开头），
      而内容脚本属于扩展上下文，MV3 不允许它 import 站点资源——只能由这里注入。

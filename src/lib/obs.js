@@ -210,17 +210,37 @@
        把真错误淹了，也把「今天报了几次」弄脏。 */
     const BENIGN = [/ResizeObserver loop/i];
     const benign = m => BENIGN.some(re => re.test(String(m || '')));
+    /* 内容脚本里的记录只有三条路能出去：打开面板、每日心跳、人点上报。
+       **"面板打不开"这类故障恰好把第一条堵死**——（1.12.2 与 1.12.3）就是这样静默了
+       两版：点了没反应，服务端一条日志都没有，只能靠使用者一句"不行啊"。
+       所以出错时顺带催后台发一次；节流 20 秒，额度沿用 tgFlush 自己的口径
+       （一天 20 条），不另开一套计数。 */
+    let pingAt = 0;
+    const ping = () => {
+      const at = Date.now();
+      if (at - pingAt < 20000) return;
+      pingAt = at;
+      try {
+        const c = g.chrome;
+        if (!c || !c.runtime || !c.runtime.sendMessage) return;
+        c.runtime.sendMessage({ type: 'diagFlush' }, () => {
+          try { void (c.runtime.lastError); } catch (e) { }
+        });
+      } catch (e) { }
+    };
     try {
       g.addEventListener('error', ev => {
         const msg = (ev && ev.message) || '脚本错误';
         if (benign(msg)) return;
         const at = shortStack(ev && ev.error);
         note({ code: 'ERR-UNCAUGHT', mod: tag, fact: msg + (at ? ' @ ' + at : '') });
+        ping();
       });
       g.addEventListener('unhandledrejection', ev => {
         const r = ev && ev.reason;
         const msg = (r && (r.message || r)) || '未处理的 Promise 拒绝';
         note({ code: 'ERR-REJECT', mod: tag, fact: msg });
+        ping();
       });
     } catch (e) { }
   }

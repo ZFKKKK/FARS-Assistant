@@ -665,9 +665,30 @@
        *      两个矩形交叠过半，就当是点在这个位置上的「数据」——那一格上除了它
        *      没有别的东西，接管不会误伤「待办」「消息」（它们与我们只是相邻，
        *      矩形不相交）。
+       *
+       * ── 取 target 的方式（1.12.2 修的回归）──────────────────────
+       * 传事件、不传 `e.target`。原因：面板装在我们自己的影子根里（与入口不同层），
+       * 事件冒到 document 时 **`e.target` 已被重定向成宿主 `#ht-root`**，
+       * 而宿主是 `position:fixed;inset:0` 的全屏容器——拿它去和第 2 条判据比矩形，
+       * 它必然和入口「叠合过半」，于是**面板里每一次点击都被判成点了入口**：
+       * 捕获阶段先 `stopPropagation` 把按钮自己的处理吃掉，再 `api.onClick()`
+       * 把面板收起。使用者的观感就是「随便点个按钮就闪退」。
+       *
+       * 所以改成：`composedPath()[0]` 才是真正被点的那个节点（复刻品照样认得出），
+       * 并且路径里一旦出现宿主，就说明事件来自我们自己的界面，一律不算入口点击。
        */
-      const take = t => {
+      const take = e => {
+        const path = (e && e.composedPath) ? e.composedPath() : [];
+        const t = path[0] || (e && e.target);
         if (!t || !t.closest) return false;
+        /* 来自面板（或入口自己的提示气泡）的点击：路径里会出现宿主。
+           宿主是**面板那一段**造的，本段看不到它——所以走 HT 上的共享句柄，
+           而且**取不到就跳过这条判据，绝不抛错**：
+           （1.12.2）直接写了 `host`，两段不是同一作用域，于是每次点击都
+           ReferenceError——监听器整条哑掉，图标点了没反应，一句提示都没有。
+           宁可少一道判据（退化成"面板内点击被当成点入口"），也不能让入口死掉。 */
+        const our = HT.__host;
+        if (our) { for (let i = 0; i < path.length; i++) if (path[i] === our) return false; }
         if (t.closest(MARKED)) return true;
         try {
           if (!el || !el.isConnected) return false;
@@ -688,22 +709,22 @@
 
       /* 捕获阶段全拦：站点的点击多半挂在上层容器的委托上，不拦就会顺带触发待办 */
       ['pointerdown', 'pointerup', 'mousedown', 'mouseup'].forEach(t => {
-        document.addEventListener(t, e => { if (take(e.target)) e.stopPropagation(); }, true);
+        document.addEventListener(t, e => { if (take(e)) e.stopPropagation(); }, true);
       });
       document.addEventListener('click', e => {
-        if (!take(e.target)) return;
+        if (!take(e)) return;
         e.preventDefault();
         e.stopPropagation();
         if (api.onClick) api.onClick();
       }, true);
       document.addEventListener('keydown', e => {
         if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
-        if (!take(e.target)) return;
+        if (!take(e)) return;
         e.preventDefault();
         e.stopPropagation();
         if (api.onClick) api.onClick();
       }, true);
-      document.addEventListener('auxclick', e => { if (take(e.target)) e.stopPropagation(); }, true);
+      document.addEventListener('auxclick', e => { if (take(e)) e.stopPropagation(); }, true);
     }
 
     function note(fact) {
@@ -934,6 +955,44 @@
   if (!depsOk) return;
   if (['mountNav', 'mountPanel', 'siteHider'].some(k => !HT[k])) return;
 
+  /* ── 同一个页面只允许挂一套（1.12.6）──────────────────────────────
+     起因是一句中报：「1.12 之后的版本，点图标没反应」。
+     实测：Chrome 157，扩展页里两张卡并存时（1.12.1 与 1.12.4）复现出来
+     不是"没反应"，而是**两份同时在跑**：页面上两颗「数据」、两个全屏宿主、
+     两套面板。点一下，两份都收到——document 捕获阶段各挂一份监听，
+     各自 `stopPropagation` 后 toggle 自己的面板：一份开、一份关，
+     叠在同一个位置上，肉眼看到的要么是"点了没反应"，要么是"刚开就没"。
+
+     这是安装方式留下的坑：把新包解压到另一个文件夹再"加载已解压"，
+     目录路径变了，浏览器就认为是另一个扩展（见 manifest 里的 key）。
+     但**代码这边得认账**：页面上已经有一套时，第二套什么都不挂。
+
+     判据只用 DOM。内容脚本各在各的隔离世界里，DOM 是共用的，
+     所以这条判据跨扩展同样成立。**不抢、不删对方的节点**——
+     删掉会让对方的 MutationObserver 立刻补回来，两份互相拆台比多一份更糟。
+     让位的一方安静退出，并留一句人话告诉使用者该去删哪张卡。 */
+  const twinHost = document.getElementById('ht-root');
+  const twinNav = document.querySelector('[' + MARK + ']');
+  if (twinHost || twinNav) {
+    try {
+      document.documentElement.setAttribute('data-ht-dup', (HT.RELEASE && HT.RELEASE.version) || '?');
+    } catch (e) { }
+    console.warn('[简报助手] 页面上已经有一份在运行（扩展页里装了两张卡？），这一份不挂载。');
+    /* 这条提示不能挂在面板上——这一份根本没有面板。
+       样式硬编码是有意的：它是"装错了"的兜底，不能依赖扩展自己的令牌。 */
+    try {
+      const box = document.createElement('div');
+      box.textContent = '简报助手装了两份，页面上只会跑一份。'
+        + '请到扩展页（chrome://extensions）删掉多余的那张卡，只留一张。';
+      box.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483646;'
+        + 'max-width:360px;padding:10px 14px;border-radius:8px;background:#7f1d1d;color:#fff;'
+        + 'font:13px/1.6 system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.3)';
+      document.body.appendChild(box);
+      setTimeout(() => { try { box.remove(); } catch (e) { } }, 12000);
+    } catch (e) { }
+    return;
+  }
+
   /* 观测监听先装，再挂 UI。
      顺序有讲究：挂 UI 的过程本身就可能抛错（样式、宿主、面板装配），
      晚装一步，恰恰漏掉最想抓的那一类"扩展自己崩了"。
@@ -944,6 +1003,10 @@
   const host = document.createElement('div');
   host.id = 'ht-root';
   host.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647;visibility:hidden';
+  /* 入口那一段要回答"这一下是不是点在我们自己的界面上"，可它和这里**不是同一段
+     作用域**，看不到这个变量。挂到 HT 上给它一个句柄——这层没有的话，入口段只能
+     猜，而（1.12.2）猜的方式是直接写 `host`，每次点击都 ReferenceError。 */
+  HT.__host = host;
   const shadow = host.attachShadow({ mode: 'open' });
 
   /* 入口句柄。样式加载是异步的，失败时需要用它把原因写到入口的提示里，
@@ -982,18 +1045,87 @@
         shadow.appendChild(st);
       }
     };
-    const viaLink = href => {
-      const link = document.createElement('link');
-      link.rel = 'stylesheet';
-      link.href = href;
-      link.addEventListener('load', show);
-      link.addEventListener('error', () => {
-        /* 样式彻底拿不到：**不要露出裸 DOM**（见下面那段注释），
-           记一条诊断，把原因写到入口的提示里，页面保持干净 */
-        try { HT.obs.note({ code: 'CSS-FAIL', mod: 'nav', fact: 'panel.css 未能加载' }); } catch (e) { }
-        try { if (navApi) navApi.setTip('面板样式没加载成功，重新加载扩展试试'); } catch (e) { }
+    /* ── 加载协调（1.12.3）────────────────────────────────────────────
+       以前这里有两条**互不设防**的触发路径：900ms 定时器补一条 <link>，
+       `fetch` 失败的分支再补一条。两条都失败时留下两个 <link>、两条诊断，
+       一次页面加载看起来像两次独立故障——线上那 14 条 CSS-FAIL 全是这么来的，
+       一半是同一个失败被记了两遍，**靠条数判断"出过几次事"会直接判错**。
+
+       现在收口成一个状态机，同一时刻只允许一次在途尝试：
+         idle ──发起──> loading ──load──> ok
+                          └──error──> 还有次数就再试一次，否则 failed
+       `ok` / `failed` 都是终态：到了就不再发起，也不会再记第二条。 */
+    let cssState = 'idle';   // idle | loading | ok | failed
+    let cssTries = 0;
+    let cssLink = null;
+    /* fetch 那条通道怎么结束的。两条通道的失败含义完全不同：
+       fetch 失败＝扩展资源在这个文档里根本取不到；只有 <link> 失败＝
+       样式被页面策略挡了（构造式样式表那条路没受限）。不分开记，
+       拿到日志也判断不了该改哪一条。 */
+    let cssFetch = 'pending';   // pending | ok | fail
+    const CSS_TRIES = 2;
+    /* 重试前错开一拍：冷启动的登录页最常见的成因是"样式表还没进缓存"，
+       隔一会儿再拉通常就成了；隔太久使用者已经看到那句提示了。 */
+    const CSS_RETRY_MS = 400;
+    const cssT0 = Date.now();
+
+    /* 摘掉在途的 <link>：留着它不会自己好转，反而会挡住下一次尝试 */
+    const dropLink = () => {
+      if (!cssLink) return;
+      try { cssLink.remove(); } catch (e) { }
+      cssLink = null;
+    };
+
+    /* 出问题时只知道"没加载上"判断不了原因：文档还在 loading、宿主已被站点换掉、
+       页面在后台，这三种的处理方式完全不同。把现场一并记进诊断。 */
+    const cssWhere = () => 'readyState=' + (document.readyState || '?') +
+      ' host=' + (host.isConnected ? 'in' : 'out') +
+      ' page=' + (document.hidden ? 'hidden' : 'visible') +
+      ' fetch=' + cssFetch +
+      ' try=' + cssTries;
+
+    const giveUp = () => {
+      if (cssState === 'failed') return;   /* 一次加载只记一条 */
+      cssState = 'failed';
+      dropLink();
+      /* 样式彻底拿不到：**不要露出裸 DOM**（见下面那段注释），
+         记一条诊断，把原因写到入口的提示里，页面保持干净 */
+      try { HT.obs.note({ code: 'CSS-FAIL', mod: 'nav', fact: 'panel.css 未能加载｜' + cssWhere() }); } catch (e) { }
+      try { if (navApi) navApi.setTip('面板样式没加载成功，重新加载扩展试试'); } catch (e) { }
+    };
+
+    /* 补一条 <link>。返回 false 表示这一下没发起尝试（已有终态或已在途）——
+       两个调用点据此天然去重，不用各自再算一遍该不该跳过。 */
+    const viaLink = () => {
+      if (cssState !== 'idle') return false;
+      cssTries++;
+      cssState = 'loading';
+      const l = document.createElement('link');
+      cssLink = l;
+      l.rel = 'stylesheet';
+      l.href = href;
+      /* 只认自己这一条的事件：fetch 抢在前面成功时会把这条摘掉，
+         摘掉之后仍可能冒出一次 error，那时状态已经不是 loading 了 */
+      l.addEventListener('load', () => {
+        if (cssState !== 'loading' || cssLink !== l) return;
+        /* 第二次才成：说明第一次是"抓早了"。记下来，这条能回答
+           "冷启动那 900ms 到底够不够"，否则每一版都只能靠猜。 */
+        if (cssTries > 1) {
+          try { HT.obs.note({ code: 'CSS-RETRY', mod: 'nav', kind: 'perf', dur: Date.now() - cssT0, fact: 'panel.css 第 ' + cssTries + ' 次才加载成功' }); } catch (e) { }
+        }
+        cssState = 'ok';
+        cssLink = null;
+        show();
       });
-      shadow.appendChild(link);
+      l.addEventListener('error', () => {
+        if (cssState !== 'loading' || cssLink !== l) return;
+        dropLink();
+        cssState = 'idle';
+        if (cssTries < CSS_TRIES) { setTimeout(viaLink, CSS_RETRY_MS); return; }
+        giveUp();
+      });
+      shadow.appendChild(l);
+      return true;
     };
 
     const inline = document.getElementById('ht-css-inline');
@@ -1011,14 +1143,28 @@
        冷启动的页面（登录页最典型：新开标签、样式表还没进缓存）恰好卡在这 900ms 上。
        改成：样式没到就补一条 <link>，load 了才显；彻底失败就保持隐藏并记诊断。
        入口在 light DOM 里，不受这条影响，扩展不会因此"什么都不做"。 */
-    setTimeout(() => { if (!shown) viaLink(href); }, HT.UI_MS.cssWait);
+    /* 两条通道并行，共用上面那个状态机：
+       - fetch 拿到文本 → 直接采纳（构造式样式表，不占 <link>、不闪）；
+       - fetch 失败 → 交给 viaLink 补一条 <link>，由它决定还试不试；
+       - 900ms 还没成 → 也补一条 <link>（这时 fetch 多半卡住了）。
+       两个调用点都走 viaLink，状态不是 idle 时它自己会让开——重复发起
+       正是（1.12.1）那种「一次加载两条 CSS-FAIL」的来源。 */
+    setTimeout(() => { if (!shown) viaLink(); }, HT.UI_MS.cssWait);
     try {
       fetch(href)
         .then(r => (r.ok ? r.text() : Promise.reject(new Error('css ' + r.status))))
-        .then(css => { adopt(css); show(); })
-        .catch(() => viaLink(href));
+        .then(css => {
+          if (cssState === 'failed') return;   /* 已经放弃过，别悄悄翻回来 */
+          cssFetch = 'ok';
+          adopt(css);
+          cssState = 'ok';
+          dropLink();                          /* 在途的 <link> 此时是多余的 */
+          show();
+        })
+        .catch(() => { cssFetch = 'fail'; if (!shown) viaLink(); });
     } catch (e) {
-      viaLink(href);
+      cssFetch = 'fail';
+      viaLink();
     }
   })();
 
