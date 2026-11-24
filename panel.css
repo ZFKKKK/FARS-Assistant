@@ -287,7 +287,7 @@
 }
 
 /* ══ 面板 ═══════════════════════════════════════════════ */
-/* 1.12.8：时间与动作并进标题栏后，400 放不下（两行时间就要 160 左右）。
+/* （1.12.8）：时间与动作并进标题栏后，400 放不下（两行时间就要 160 左右）。
    520 是"条件时间的值不被省略号切掉"的最小宽度；视口更窄时按 vw 收，
    时间值退回省略号——宁可截断读数，也不让按钮挤出面板。 */
 #ht-panel {
@@ -436,7 +436,23 @@
   transition: left var(--ht-d-snap) var(--ht-e-drag), right var(--ht-d-snap) var(--ht-e-drag),
     bottom var(--ht-d-snap) var(--ht-e-drag), top var(--ht-d-snap) var(--ht-e-drag);
 }
-/* 标题栏不再需要弹簧：1.12.8 起两行读数自己 flex 吃掉余量（.ht-range）。 */
+/* 标题栏不再需要弹簧：（1.12.8）起两行读数自己 flex 吃掉余量（.ht-range）。 */
+
+/* 标题栏折行（窄到一条排不下时）─────────────────────────
+   520px 以下（小窗口、或浏览器放到很高倍）七组东西挤不进一条：
+   实测 480 视口时 状态 71 + 读数 193 + 周期 84 + 查询/复制/导出 72 +
+   设置组 60 + 六个间距 48 = 528，比可用的 448 宽出 80。
+   不硬挤——硬挤的结局是某一颗按钮被裁掉，而"点不到"比"两行"糟得多。
+   让两行读数整块落到第二行，第一行留给状态与六颗按钮：功能一个不少，
+   代价只是标题栏高 18px。
+   为什么不再往下适配 320：桌面 Chrome 的窗口本身就缩不到那么窄，
+   真到那一步已经不该用这个面板，而不是布局没做好。 */
+@media (max-width: 520px) {
+  .ht-head { flex-wrap: wrap; row-gap: 3px; }
+  .ht-range { order: 9; flex: 1 0 100%; margin: 0; }
+  /* 折行后读数不再把右侧一组推开，第一行要靠它自己靠右 */
+  .ht-minor { margin-left: auto; }
+}
 
 /* 产品名与版本号从标题栏撤掉了：名字在入口上，版本在设置页与更新提示里。
    这里不再留样式——留着只会诱使后来人把它加回来。 */
@@ -616,7 +632,12 @@
 /* ── 瞬时反馈：跟着被点的按钮走，1.6 秒消失 ─────────────── */
 /* left / top 由 JS 按按钮位置写死；这里只给观感，不给位置 */
 .ht-hint {
-  max-width: var(--ht-measure);
+  /* 上界两个都要：一是可读行宽（--ht-measure），二是"别顶出面板"——
+     窄到 480 时一句"已打开站点，登录后这里接着取数"就能把面板撑出
+     一条横向滚动条。超了给省略号，不硬挤。 */
+  max-width: min(var(--ht-measure), calc(100% - 12px));
+  overflow: hidden;
+  text-overflow: ellipsis;
   position: absolute;
   left: 0;
   top: 0;
@@ -742,10 +763,15 @@
   display: inline-flex;
   align-items: center;
   gap: var(--ht-nudge);
-  /* 行内图标对齐：光心在盒中心，而文字基线在字的下沿——按 bottom 对齐，
-     图标会整体浮在半行高处。下移 0.125em（12px 字下约 1.5px、14px 下约 1.75px）
-     让图标的光心落在字的视觉中线偏下，这是大厂前端最通用的一档。 */
-  vertical-align: -0.125em;
+  /* 行内对齐：**必须是 baseline，不能给任何偏移**。
+     （1.12.8） 之前这里是 -0.125em，本意是让 ▾ 的光心落到字的视觉中线；
+     但 vertical-align 只对 inline-level 盒子自己在行盒里的位置生效，
+     对 flex item 完全无效——图标是 align-items 在管。那 0.125em 唯一的作用
+     是把整个按钮相对行盒往下推 1.25px（10px 字下），
+     于是「条件时间」这四个字比它自己的值高一线，一打开面板就看得出来。
+     实测：dt 文字 y=58.38、值文字 y=59.63，差 1.25px = 0.125em。
+     现在把它归零，两行读数共用一条基线。） */
+  vertical-align: baseline;
 }
 .ht-base i {
   font-style: normal;
@@ -760,27 +786,66 @@
   border-radius: var(--ht-r-xs);
 }
 /* 手填过的值给一个点：一眼看出现在取的不是"每天 18:00 那个默认"，
-   否则补完前天的数忘了改回来，第二天打开会以为系统停了。 */
+   否则补完前天的数忘了改回来，第二天打开会以为系统停了。
+   **用绝对定位，不走 flex。** 它是 ::before，若是 flex item 就会成为
+   第一个 item，而 inline-flex 的基线取自第一个 item——空盒没有基线，
+   整条基线会掉到按钮底边，这一行的字就会歪下去小半行。
+   绝对定位不参与布局，基线仍由值文本决定；左侧留 9px 给它落脚。 */
+.ht-base.is-set { position: relative; padding-left: 9px; }
 .ht-base.is-set::before {
   content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
   width: 5px;
   height: 5px;
+  transform: translateY(-50%);
   border-radius: 50%;
   background: var(--ht-ac);
-  flex: 0 0 auto;
 }
 
-/* 编辑态：这一行原地换成日期时间输入框 + 三个小按钮（第二行不动） */
-.ht-range.is-edit .rw:first-child dd {
+/* 编辑态：**整块脱出标题栏**，在标题栏下沿摊成一块浮层。
+   （1.12.8） 把它留在标题栏原位（dd 从一行字换成 28px 输入框 + 一行按钮），
+   结果 46px 的标题栏被撑成两截；更糟的是 dd 变成 column 之后基线换了，
+   整块被顶到面板外面——输入框压着自己的圆角，还盖住右侧工具栏。
+   编辑和"读数"不是同一件事：读数是常驻的一行，编辑是临时展开的一层。
+   脱出来之后宽度够了、标题栏一格不动、点取消就收回，和导出菜单一个路数。 */
+#ht-range.is-edit {
+  position: absolute;
+  left: var(--ht-pad-panel);
+  right: var(--ht-s2);
+  top: calc(100% - var(--ht-s1));
+  z-index: 6;
+  padding: var(--ht-s2) var(--ht-s2) var(--ht-s1);
+  border-radius: var(--ht-r-sm);
+  background: var(--ht-bg-0);
+  box-shadow: var(--ht-e2), 0 0 0 1px var(--ht-line);
+}
+/* 浮层里第一行不再跟标签对齐：标签在上、控件在下，左缘对齐就够 */
+#ht-range.is-edit .rw:first-child { align-items: flex-start; }
+/* 标签与输入框的中线对齐：(28 - 16) / 2 = 6。顶对齐的话标签会浮在框沿上，
+   读起来像"这行还没填"。 */
+#ht-range.is-edit .rw:first-child dt { padding-top: 6px; }
+#ht-range.is-edit .rw:first-child dd {
+  flex: 1 1 auto;
+  min-width: 0;
   white-space: normal;
   overflow: visible;
 }
 .ht-range.is-edit .bpd {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
   gap: var(--ht-s1);
+  width: 100%;
 }
+/* 浮层里输入框按可用宽铺，但给个上限：铺满 500 多像素会让人以为
+   这一格是"备注"而不是"日期时间"。260 刚好装下完整秒数 + 日历按钮。 */
+.ht-range.is-edit .bp-in { max-width: 260px; }
+.ht-range.is-edit .bp-acts { justify-content: flex-start; }
+/* 读数脱出之后，标题栏里少了一块自动吃掉余量的东西——右边的周期与图标组
+   会跟着往左挤。让周期开关接管"把右边推到底"这件事，标题栏看起来才没跳。 */
+#ht-range.is-edit ~ .ht-per { margin-left: auto; }
 .bp-in {
   width: 100%;
   max-width: 208px;
@@ -1342,7 +1407,7 @@
    否则专注态的顶上会留一道横条——不是任何东西的一部分，就是标题栏的残边。 */
 #ht-panel.is-focus .ht-hline { display: none; }
 /* 专注时校验栏也不属于"改这一段"，一并收起。
-   时间与复制/导出已经从 1.12.8 起并进标题栏，标题栏整块收掉时它们跟着走，
+   时间与复制/导出已经从（1.12.8）起并进标题栏，标题栏整块收掉时它们跟着走，
    这里不再需要单独放行——那条 .ht-meta 规则删掉了，别再加回来。 */
 #ht-panel.is-focus .ht-ckbar,
 #ht-panel.is-focus .ht-cksub,

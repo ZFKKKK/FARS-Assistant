@@ -65,7 +65,7 @@
                 aria-expanded="false" aria-controls="ht-ckpop">
           <i class="dt" id="ht-sti" aria-hidden="true">${HT.ICON.ckDots}</i><b id="ht-stb">检测中</b><i class="ht-sts" id="ht-sts" hidden></i>
         </button>
-        <!-- 1.12.8：时间与拿走成品的动作全部并进标题栏。
+        <!-- （1.12.8）：时间与拿走成品的动作全部并进标题栏。
              原来「统计周期 / 条件时间 / 查询时间」单独占主体顶部两行、复制导出再占一行，
              正文被压下去 60 多像素；现在按"读 → 定 → 取 → 拿"排成一条：
              条件时间与查询时间（仍是上下两行、仍是正文用的那两个值）→ 周期开关
@@ -121,7 +121,7 @@
       </div>
       <div class="ht-hline" id="ht-hline"><i class="ht-hbar" id="ht-bar"></i></div>
       <div class="ht-body">
-        <!-- 主体里不再有"时间行 + 复制导出"那一块：1.12.8 起它们全在标题栏，
+        <!-- 主体里不再有"时间行 + 复制导出"那一块：（1.12.8）起它们全在标题栏，
              这里直接从正文开始。面板宽度也随之为标题栏加宽（见 panel.css #ht-panel）。 -->
         <div id="ht-out"><div class="ht-empty">${HT.ICON.ghost}<span>点查询图标取数并成文</span></div></div>
         <div class="ht-faq" id="ht-faq" hidden>
@@ -595,6 +595,11 @@
 
     /* 窗口被缩放：上限得跟着重算，否则缩到一半窗口，面板顶部又跑到视口外 */
     g.addEventListener('resize', () => {
+      /* 瞬时提示是按"按下那一刻的标题栏宽度"算的左偏移（见 hint），
+         窗口一变那个数就过期了——窄下来之后它会顶出面板右侧，
+         把整块面板撑出一条横向滚动条，看起来像面板坏了。
+         它只活 1.6 秒，缩放时直接收掉比重新算位置更省事。 */
+      hintEl.classList.remove('show');
       clearTimeout(fitTimer);
       fitTimer = setTimeout(() => {
         if (!isOpen() && !panelPos) return;
