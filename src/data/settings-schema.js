@@ -37,13 +37,17 @@
      刻意与旧版手写模板输出的标签结构逐字一致：
      类名、属性顺序、`<i>` 占位都不改，所以 panel.css 不需要动一行。 */
 
-  /* 一行 = 标签 + 控件，必要时下面再跟一句说明。
-     说明放在行内（`.st-desc`）而不是 `title` 属性里：悬停才出现的字，
-     在触屏和笔记本上等于没有。大厂的设置页也是这个规矩——
-     能被读到的解释才叫解释。 */
+  /* 一行 = 标签 + 控件。
+     （1.12.11）行下面的那句灰色小字整块撤掉了：一整页二十多行、每行底下
+     都压一行 11px 灰字，扫读时行与行之间全是"字噪音"，真正要看的控件反而
+     被切碎了。解释没有丢——它挂到标签的 `title` 上（悬停标签才出现），
+     于是同一份措辞还在数据里，只是不再常驻在版面上。
+     （1.9.0）当初把说明写进行内的理由是"悬停才出现的字在触屏上等于没有"；
+     这个面板只在桌面 Chrome 里跑，鼠标是标配，那条理由不再成立。 */
   const row = (k, inner, desc) =>
-    '<div class="st-row"><span class="st-k">' + esc(k) + '</span><div class="st-v">' + inner + '</div>' +
-    (desc ? '<p class="st-desc">' + esc(desc) + '</p>' : '') + '</div>';
+    '<div class="st-row"><span class="st-k"' +
+    (desc ? ' title="' + esc(desc) + '"' : '') + '>' + esc(k) + '</span>' +
+    '<div class="st-v">' + inner + '</div></div>';
 
   const btn = (act, text, extra) =>
     '<button class="st-btn" type="button" data-act="' + act + '"' + (extra || '') + '>' + esc(text) + '</button>';
@@ -87,7 +91,8 @@
        联动字是句子的一部分；两者同源（只存一个 up/down），
        所以不会出现"人数减少、幅度上升"这种自相矛盾的写法。 */
     dirNum: (r) =>
-      '<div class="st-row st-row-dir"><span class="st-k">' + esc(r.k) + '</span><div class="st-v">' +
+      '<div class="st-row st-row-dir"><span class="st-k"' +
+      (r.desc ? ' title="' + esc(r.desc) + '"' : '') + '>' + esc(r.k) + '</span><div class="st-v">' +
       '<button class="st-dir" type="button" data-dir="' + r.dir + '" aria-pressed="true"' +
       (r.tip ? ' title="' + esc(r.tip) + '"' : '') + '>增加</button>' +
       '<input class="st-in st-num" type="number" min="0" step="1" data-f="' + r.f + '"' +
@@ -97,7 +102,7 @@
       '<input class="st-in st-num" type="number" min="0" step="0.1" data-f="' + r.f2 + '"' +
       ' aria-label="' + esc(r.k) + '幅度">' +
       '<span class="st-unit">' + esc(r.unit2 || '') + '</span>' +
-      '</div>' + (r.desc ? '<p class="st-desc">' + esc(r.desc) + '</p>' : '') + '</div>',
+      '</div></div>',
 
     /* 多行文本：整句由人维护的那几句（人数结句 / 人数同比）。
        宽度撑满、按行数给初始高度，保存走 collect 的 else 分支（取 el.value）。 */
@@ -107,18 +112,35 @@
       (r.ph ? ' placeholder="' + esc(r.ph) + '"' : '') + '></textarea>', r.desc),
 
     /* 复选一组：勾上的展示，未勾的归入句尾「其余正在调查中」（起火原因）。
-       与 picker 的区别：选项固定且少，不需要浮层与搜索，直接摊在设置页里。 */
-    /* items 允许写成函数：导出列那 37 项来自 contract.js，而这份声明文件
+       与 picker 的区别：选项固定且少，不需要浮层与搜索，直接摊在设置页里。
+
+       items 允许写成函数：导出列那 37 项来自 contract.js，而这份声明文件
        只依赖 esc（自检脚本就是拿这个最小桩跑它的）。写成函数，加载期不求值，
-       渲染时再取——依赖关系仍在声明这一层说清楚。 */
+       渲染时再取——依赖关系仍在声明这一层说清楚。
+
+       版式（1.12.11）：**标题独占一行，勾选项排在标题下面，标题行最右端一个「全选」。**
+       原来标题与勾选项是同一行的左右两端：起火原因 8 项还能挤下一行，
+       明细列 37 项折成四五行的样子是把标题吊在第一行左端、框在右边一片，
+       标题跟它的框谁也说不清谁管谁。全选也不是"一个选项"，
+       它管的是下面这一整片——放标题行右端，位置本身就在说这件事。
+
+       全选框**刻意不在 [data-f] 容器里**：settings.js 的 collect() 按
+       `[data-f="xxx"] input[type=checkbox]` 收集勾选值，它在里面会被当成
+       一个叫「全选」的选项原样存进配置，下次打开就会出现一个假的第 9 项。 */
     checks: (r) => {
       const list = typeof r.items === 'function' ? r.items() : (r.items || []);
-      return row(r.k,
+      return '<div class="st-row st-row-chks">' +
+        '<div class="st-chks-hd">' +
+        '<span class="st-k"' + (r.desc ? ' title="' + esc(r.desc) + '"' : '') + '>' +
+        esc(r.k) + '</span>' +
+        '<label class="st-chk st-chk-all"><input type="checkbox" data-all="' + r.f + '">' +
+        '<span>全选</span></label>' +
+        '</div>' +
         '<div class="st-checks" data-f="' + r.f + '">' +
         list.map(n =>
           '<label class="st-chk"><input type="checkbox" data-n="' + esc(n) + '">' +
           '<span>' + esc(n) + '</span></label>').join('') +
-        '</div>', r.desc);
+        '</div></div>';
     },
 
     btn: (r) => row(r.k, btn(r.act, r.text), r.desc),

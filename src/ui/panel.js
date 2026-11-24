@@ -77,19 +77,22 @@
         <dl class="ht-range" id="ht-range"></dl>
         <span class="ht-seg ht-per" id="ht-per" role="group" aria-label="统计周期"></span>
         <button class="ht-ico ht-gen" id="ht-gen" type="button" title="按条件时间取数并成文"
-                aria-label="查询" aria-disabled="true">${HT.ICON.search}</button>
+                aria-label="查询" aria-disabled="true">${HT.ICON.search}<i class="ht-spin" aria-hidden="true"></i></button>
         <!-- 拿走成品：复制全文 / 导出（清单或统计报表二选一）。只用图标，
              动词退进 aria-label 与悬停提示——标题栏里已经有六颗按钮。 -->
         <button class="ht-ico" id="ht-copy" type="button" title="复制全部"
                 aria-label="复制全部文字" aria-disabled="true">${HT.ICON.copy}</button>
         <button class="ht-ico" id="ht-exp" type="button" title="导出报表" aria-label="导出报表"
-                aria-haspopup="menu" aria-expanded="false" aria-disabled="true">${HT.ICON.fileDown}</button>
+                aria-haspopup="menu" aria-expanded="false" aria-disabled="true">${HT.ICON.download}</button>
         <!-- 次要功能收在右上角一组，只用图标、压到墨 4：
-             标题栏只留一个被强调的动作（查询），其余靠位置与明度退到后面。 -->
+             标题栏只留一个被强调的动作（查询），其余靠位置与明度退到后面。
+             （1.12.11）设置从"齿轮"换成三根滑块、问答从"圆圈问号"换成书：
+             齿轮 13px 下是一圈锯齿，糊成一个实心点；圆圈问号跟状态栏那个
+             圆点感叹号（未登录 / 未到点）撞形。滑块与书在 13px 下还剩各自的轮廓。 -->
         <span class="ht-minor" id="ht-minor">
-          <button class="ht-ico ht-ico-s" id="ht-cfg" type="button" aria-label="打开设置">${HT.ICON.gear}</button>
+          <button class="ht-ico ht-ico-s" id="ht-cfg" type="button" aria-label="打开设置">${HT.ICON.sliders}</button>
           <button class="ht-ico ht-ico-s" id="ht-help" type="button" title="口径与常见问题"
-                  aria-label="打开口径与常见问题" aria-expanded="false">${HT.ICON.help}</button>
+                  aria-label="打开口径与常见问题" aria-expanded="false">${HT.ICON.book}</button>
           <button class="ht-ico ht-ico-s" id="ht-close" type="button" aria-label="收起面板（Esc）">${HT.ICON.x}</button>
         </span>
         <div class="ht-hint" id="ht-hint" role="status" aria-live="polite"></div>
@@ -371,6 +374,10 @@
     function refreshGates() {
       const g1 = canGen();
       btnGen.classList.toggle('is-off', !g1);
+      /* 取数中把放大镜换成转圈：置灰只是"按不动了"，而人手刚点过的那个按钮
+         得自己动一下，才算收到了（1.12.11）。class 与 is-off 分开管——
+         is-off 也出现在"没登录 / 没到点"上，那些情况不该转。 */
+      btnGen.classList.toggle('is-busy', busy);
       btnGen.setAttribute('aria-disabled', g1 ? 'false' : 'true');
       const has = hasText();
       const bad = (lastRun && lastRun.summary && lastRun.summary.failed) || 0;
@@ -617,6 +624,9 @@
          它只活 1.6 秒，缩放时直接收掉并归零位置（hideHint(true)），
          比重新算一遍便宜。 */
       hideHint(true);
+      /* 条件时间编辑框是**按打开那一刻的矩形算的坐标**：窗口一变，它的 left/top
+         就过期了（窄下来之后可能悬在面板外面）。它只活几秒，直接收回比重算稳当。 */
+      if (baseEditing()) closeBaseEdit();
       clearTimeout(fitTimer);
       fitTimer = setTimeout(() => {
         if (!isOpen() && !panelPos) return;
@@ -953,7 +963,7 @@
         return;
       }
       const per = periodOf();
-      rangeBox.classList.remove('is-edit');
+      closeBaseEdit();
       /* 标题栏里只有两行读数，都是"这一轮取的是哪一段"：
            条件时间  这一轮按哪一刻结算（点它可改，改完下次取数生效）
            查询时间  真正按下查询的那一刻（同一次取数只写一次，不逐秒跳）
@@ -968,37 +978,84 @@
         `<span class="q">${esc(queryAtText())}</span></dd></div>`;
       /* 周期开关：两颗按钮就是两套模板的开关，切换会把窗口换成对应的那一段
          （当日 24 小时 / 本周一至今）。不带「统计周期」四个字——
-         标题栏没有第二行给它，而"每日｜每周"本身已经说明了维度。 */
+         标题栏没有第二行给它，而"日｜周"本身已经说明了维度。
+         （1.12.11）从「每日 / 每周」压成「日 / 周」：两颗两字按钮在标题栏里
+         占 84px，压到 52px 之后，读数那一块能多出两个字的位置给完整日期，
+         而"日 / 周"在"统计周期"这个分组里不会有第二种读法。
+         完整说法退进 title，悬停仍然看得到。 */
       perBox.innerHTML =
         '<button type="button" data-per="day"' + (per === 'day' ? ' class="on"' : '') +
-        ' title="当日：条件时间往前 24 小时">每日</button>' +
+        ' title="日：条件时间往前 24 小时" aria-label="统计周期：日">日</button>' +
         '<button type="button" data-per="week"' + (per === 'week' ? ' class="on"' : '') +
-        ' title="每周：本周一 0 时至条件时间">每周</button>';
+        ' title="周：本周一 0 时至条件时间" aria-label="统计周期：周">周</button>';
       /* 下拉上沿贴着标题栏下沿：标题栏高度随字号会变，写死在 CSS 里
          遇到大字号就会压住状态那一行，所以按实测高度挪。 */
       ckPop.style.top = (head.offsetHeight + 2) + 'px';
       paintSess();
     }
 
-    /** 展开编辑：原地把这一行换成输入框，不弹浮层（面板窄，浮层容易压住正文）。
-        只换第一行——第二行是这一轮实际取的时刻，编辑时它仍有参照价值。 */
+    /** 展开编辑：在「条件时间」那一行**原位**浮出一层编辑框，两行读数一个字都不动。
+     *
+     *  为什么不做成"整块读数脱出标题栏"（1.12.9）：那样点一下时间，条件时间与
+     *  查询时间两行会一起搬进浮层、再搬回来，正是"改一个值，动了两行"。
+     *  这里只浮编辑框，读数留在原处，人还能对着「查询时间」核"上一轮是什么时候查的"。
+     *
+     *  位置按被点那一行的矩形现算（.ht-head 是 position:relative，用它的坐标系）：
+     *    left  值左缘往左收一个内边距，让输入框里的字与原来的值左对齐
+     *    top   标题栏下沿减 1 —— **压在正文顶上，不压读数**。
+     *          贴着「条件时间」那一行的下沿（+2）确实更像"原位置"，
+     *          但那样正好盖住下面那行「查询时间」：编辑时最想核对的
+     *          "上一轮是什么时候查的"偏偏被自己挡住。所以往下让一行，
+     *          两行读数一个不遮、一个不挪，浮层从读数块底下探出来。
+     *  浮层宽 236、高约 84，右边放不下就往左收，绝不给自己拉出横向滚动条。 */
     function openBaseEdit() {
       let W;
       try { W = HT.buildWindows(new Date(), cfg, periodOf()); } catch (e) { return; }
       const rw = rangeBox.querySelector('.rw');
-      if (!rw) { showMeta(); return; }
-      rangeBox.classList.add('is-edit');
-      rw.innerHTML = '<dt>条件时间</dt>' +
-        '<dd class="bpd">' +
-        `<input type="datetime-local" step="1" class="bp-in" id="ht-basein" value="${W.baseAt}">` +
+      const dd = rw && rw.querySelector('dd');
+      if (!rw || !dd) { showMeta(); return; }
+      closeBaseEdit();            // 连点两下不叠第二层
+      /* 用 template 拼，而不是 createElement + innerHTML 两段：
+         id 写在 HTML 串里，自检脚本的"面板引用的 id 都有定义"那条才认得出
+         这个后建的节点（它只扫 id="…" 字面量）。 */
+      const tplBp = document.createElement('template');
+      tplBp.innerHTML =
+        '<div class="ht-bpedit" id="ht-bpedit" role="dialog" aria-label="改条件时间">' +
+        `<input type="datetime-local" step="1" class="bp-in" id="ht-basein" value="${W.baseAt}"` +
+        ' aria-label="条件时间">' +
         '<span class="bp-acts">' +
         '<button type="button" data-bp="ok">确定</button>' +
         `<button type="button" data-bp="auto"${W.explicit ? '' : ' disabled'}>跟随每天</button>` +
         '<button type="button" data-bp="cancel">取消</button>' +
-        '</span></dd>';
-      const inp = rangeBox.querySelector('#ht-basein');
+        '</span></div>';
+      const box = tplBp.content.firstElementChild;
+      head.appendChild(box);
+      rw.classList.add('is-editing');
+      /* 先读几何、后写字：offsetWidth 要等它进 DOM 才有值 */
+      const hr = head.getBoundingClientRect();
+      const dr = dd.getBoundingClientRect();
+      const bw = box.offsetWidth || 236;
+      const pad = parseFloat(getComputedStyle(box).paddingLeft) || 0;
+      let left = dr.left - hr.left - pad;
+      const maxLeft = hr.width - bw - 4;
+      if (left > maxLeft) left = maxLeft;
+      if (left < 4) left = 4;
+      box.style.left = left + 'px';
+      box.style.top = (hr.height - 1) + 'px';
+      const inp = box.querySelector('#ht-basein');
       if (inp) { inp.focus(); try { inp.select(); } catch (e) { } }
     }
+
+    /** 收回编辑框。只摘浮层与那一行的 is-editing，读数本身不动。 */
+    function closeBaseEdit() {
+      const old = $('ht-bpedit');
+      if (old) old.remove();
+      const on = rangeBox.querySelector('.rw.is-editing');
+      if (on) on.classList.remove('is-editing');
+    }
+
+    /** 编辑框开着没有。Esc 与"点外面"两处都要问它。 */
+    const baseEditing = () => !!$('ht-bpedit');
 
     /** 写回条件时间。空串 = 回到自动（每天 18:00），这是「跟随每天」按的 */
     async function applyBase(v) {
@@ -1427,15 +1484,19 @@
       sessGo(stEl);
     });
 
-    /* 条件时间那一行：点开编辑、确定/跟随每天/取消。用委托，
-       因为这一行的 DOM 每次 showMeta 都重画。 */
-    rangeBox.addEventListener('click', e => {
+    /* 条件时间那一行 + 周期开关：点开编辑、确定/跟随每天/取消、日↔周。
+       用**标题栏**级别的委托，不用 rangeBox 的：（1.12.8）把周期开关搬出
+       #ht-range 之后，它的 [data-per] 再也冒不到 rangeBox 上——日/周两颗按钮
+       整整三个版本点着没反应（1.12.11 修）。委托挂在 .ht-head 上，
+       以后标题栏里再加什么，只要还在这条 bar 里就接得住。
+       编辑框也是 head 的子节点（绝对定位的浮层），一起走这条委托。 */
+    head.addEventListener('click', e => {
       const act = e.target.closest('[data-bp]');
       if (act) {
         const how = act.dataset.bp;
         if (how === 'cancel') { showMeta(); return; }
         if (how === 'auto') { applyBase(''); return; }
-        const inp = rangeBox.querySelector('#ht-basein');
+        const inp = head.querySelector('#ht-basein');
         const v = inp ? inp.value : '';
         if (!HT.normBaseAt(v)) { hint('这个时间不成立，检查一下日期与时分', inp || act); return; }
         applyBase(v);
@@ -1447,18 +1508,18 @@
     });
     /* 输入框里回车 = 确定；Esc 先收回编辑态（面板的 Esc 是收起面板，
        这里要抢在它前面，否则改了一半的输入框直接消失） */
-    rangeBox.addEventListener('keydown', e => {
-      if (!rangeBox.classList.contains('is-edit')) return;
+    head.addEventListener('keydown', e => {
+      if (!baseEditing()) return;
       if (e.key === 'Enter') {
         e.preventDefault();
         e.stopPropagation();
-        const inp = rangeBox.querySelector('#ht-basein');
+        const inp = head.querySelector('#ht-basein');
         if (inp && HT.normBaseAt(inp.value)) applyBase(inp.value);
         else if (inp) hint('这个时间不成立，检查一下日期与时分', inp);
       } else if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        showMeta();
+        closeBaseEdit();
       }
     });
 
@@ -1509,6 +1570,10 @@
       if (!expMenu.hidden && !HT.inPath(e, expMenu) && !HT.inPath(e, btnExp)) closeExp();
       /* 校验下拉同理：点它自己那一行不算"点外面"，否则同样是先收后开。 */
       if (CK && CK.isOpen() && !HT.inPath(e, ckPop) && !HT.inPath(e, stEl)) CK.toggle();
+      /* 条件时间编辑框：点到框外就收回（点 #ht-base 除外——那一下是"再点一次改"，
+         先收再开等于整块闪一下）。它浮在正文上面，不收回就会一直挂在那儿，
+         而人往往接着就去改正文了。 */
+      if (baseEditing() && !HT.inPath(e, $('ht-bpedit')) && !HT.inPath(e, $('ht-base'))) closeBaseEdit();
     }, true);
 
     document.addEventListener('pointerdown', e => {

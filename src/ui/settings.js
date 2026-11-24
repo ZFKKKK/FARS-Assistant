@@ -146,6 +146,25 @@
       });
     }
 
+    /* 复选组的「全选」：它不参与收集（不在 [data-f] 里），只做两件事——
+       ① 一眼看出下面这一片是"全勾了 / 一个没勾 / 勾了一部分"；
+       ② 一下全勾或全清。
+       半选态用 indeterminate：只写 checked 的话，"勾了 3 项"和"一项没勾"
+       在标题行上长得一模一样，而这两种状态在正文里的后果差很远
+       （起火原因：前者单列 3 类，后者只剩一句「其余正在调查中」）。 */
+    function paintChecks(name) {
+      const box = q(`[data-f="${name}"]`);
+      const all = q(`[data-all="${name}"]`);
+      if (!box || !all) return;
+      const items = Array.prototype.slice.call(box.querySelectorAll('input[type="checkbox"]'));
+      const on = items.filter(b => b.checked).length;
+      all.checked = items.length > 0 && on === items.length;
+      all.indeterminate = on > 0 && on < items.length;
+      /* 计数写进悬停说明：37 列里勾了几列，不必一行行数 */
+      const lab = all.closest('.st-chk');
+      if (lab) lab.title = items.length ? `已勾 ${on} / ${items.length}` : '';
+    }
+
     function fill(c) {
       cfg = HT.normalizeCfg(c);
       /* 开关 / 数字 / 时间一律按 schema 走。
@@ -159,6 +178,7 @@
           root.querySelectorAll(`[data-f="${r.f}"] input[type="checkbox"]`).forEach(b => {
             b.checked = on.indexOf(b.dataset.n) >= 0;
           });
+          paintChecks(r.f);
           return;
         }
         const el = q(`[data-f="${r.f}"]`);
@@ -783,6 +803,23 @@
         else coreSel = coreSel.filter(x => shortName(x) !== shortName(n));
         paintCore();
         t.closest('.st-ms-i').classList.toggle('on', t.checked);
+        return;
+      }
+      /* 复选组：先认「全选」，再认组里的单项。
+         两个分支都不在 collect() 里做事——存盘仍走 collect，
+         这里只让界面自己保持一致（勾一项 → 全选框变半选）。 */
+      if (t.matches('.st-chk-all input[type="checkbox"]')) {
+        const name = t.dataset.all;
+        const box = q(`[data-f="${name}"]`);
+        if (box) {
+          box.querySelectorAll('input[type="checkbox"]').forEach(b => { b.checked = t.checked; });
+        }
+        paintChecks(name);
+        return;
+      }
+      if (t.closest('.st-checks')) {
+        const box = t.closest('.st-checks');
+        if (box.dataset.f) paintChecks(box.dataset.f);
         return;
       }
     });

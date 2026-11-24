@@ -191,6 +191,9 @@
   --ht-d-content: 280ms;
   --ht-d-snap: 340ms;
   --ht-d-tick: 520ms;
+  /* 查询中的转圈一圈用时。取 900 而不是 1s：取数动辄十几秒，
+     一整秒一圈看着"卡"，快半档才像在干活；再快（600 以下）就成了痉挛。 */
+  --ht-d-spin: 900ms;
 
   /* 阴影一律从中性阶最深的那个通道派生：换中性色，投影也跟着走，
      不会出现"底子改了、投影还是旧墨蓝"的脏色。 */
@@ -463,6 +466,34 @@
 .ht-ico.ht-gen { color: var(--ht-ac); }
 .ht-ico.ht-gen:hover { background: var(--ht-ac-w); color: var(--ht-ac-d); }
 .ht-ico.ht-gen svg { width: 15px; height: 15px; stroke-width: 2; }
+/* 取数中：静态图标换成一个转圈，**颜色仍是这一颗按钮原来的强调色**。
+   轨道用同一个色的 18%（hsla(185,100%,62%,.2) 那个思路的令牌版），
+   亮的那一段就是 --ht-ac 自己——不是另配一套配色，只是把原色拧出一圈。
+   环的外径 13px、线宽 2px，与放大镜的镜圈（14px 里那个 r=7 的圆）几乎同大：
+   切换时尺寸、颜色、位置都不跳，唯一的变化是"它转起来了"。
+
+   为什么要转：取数要十几秒，这段时间按钮被置灰（is-off）且不画任何进度，
+   屏幕上只剩标题栏那条细进度线——人在按钮上点了却看不到手上那个东西在动，
+   就会再点一次。转圈是"我收到了"最省地方的表达，也不跟进度线抢戏。 */
+.ht-ico.ht-gen .ht-spin { display: none; }
+.ht-ico.ht-gen.is-busy > svg { display: none; }
+.ht-ico.ht-gen.is-busy .ht-spin {
+  display: block;
+  width: 13px;
+  height: 13px;
+  border: 2px solid rgb(var(--ht-brand-rgb) / .18);
+  border-top-color: var(--ht-ac);
+  border-radius: 50%;
+  animation: ht-spin var(--ht-d-spin) linear infinite;
+}
+@keyframes ht-spin {
+  to { transform: rotate(360deg); }
+}
+/* 系统偏好"减少动态效果"时不转：改成一个静止的、亮一段的环，
+   仍然看得出"这一颗在忙"，而不是完全没反馈。 */
+@media (prefers-reduced-motion: reduce) {
+  .ht-ico.ht-gen.is-busy .ht-spin { animation: none; }
+}
 /* 取数中与冷却期都只是"置灰"，按钮自己不画任何进度——
    避免和标题栏那条进度线抢戏，也避免看起来像另一个加载指示器 */
 
@@ -714,13 +745,16 @@
 }
 .ht-range .q { color: var(--ht-ink-3); }
 
-/* 周期开关（每日 / 每周）：紧挨查询按钮，它决定"这一段有多长"，
+/* 周期开关（日 / 周）：紧挨查询按钮，它决定"这一段有多长"，
    与查询是同一个动作的两半——放一起才读得通"以哪一段、按哪一刻取"。
-   不带「统计周期」四个字：标题栏没有第二行给它，而每日／每周本身已经说明了维度。
-   盒子比读数高一点无所谓，它是控件不是字，居中于标题栏即可。 */
+   不带「统计周期」四个字：标题栏没有第二行给它，而日／周本身已经说明了维度。
+   （1.12.11）从两字压成单字：宽度从 84 省到 52，省下来的位置给读数放完整日期。
+   单字之后按键只剩 18px 宽，所以高度放宽（上下 3px）并给 22px 最小宽度——
+   一颗 16×18 的按钮按起来是在赌手感。 */
 .ht-per { padding: 1px; gap: 2px; }
 .ht-per button {
-  padding: 0 var(--ht-s1);
+  min-width: 22px;
+  padding: var(--ht-s1);
   font-size: var(--ht-t1);
   line-height: 16px;
 }
@@ -804,48 +838,34 @@
   background: var(--ht-ac);
 }
 
-/* 编辑态：**整块脱出标题栏**，在标题栏下沿摊成一块浮层。
-   （1.12.8） 把它留在标题栏原位（dd 从一行字换成 28px 输入框 + 一行按钮），
-   结果 46px 的标题栏被撑成两截；更糟的是 dd 变成 column 之后基线换了，
-   整块被顶到面板外面——输入框压着自己的圆角，还盖住右侧工具栏。
-   编辑和"读数"不是同一件事：读数是常驻的一行，编辑是临时展开的一层。
-   脱出来之后宽度够了、标题栏一格不动、点取消就收回，和导出菜单一个路数。 */
-#ht-range.is-edit {
+/* 编辑态：**两行读数一个字都不动**，编辑框以浮层出现在「条件时间」那一行原位。
+   （1.12.8）把输入框直接塞进 dd：28px 的框 + 一行按钮把 46px 的标题栏撑成两截，
+   整块还被顶出面板。
+   （1.12.9）改成把整个 #ht-range 抽出来做成浮层：标题栏不撑了，可代价是
+   **条件时间与查询时间两行一起搬家**——点一下时间，两行读数先跳一下再回来，
+   想对照"上一次什么时候查的"时它正好不在原处。
+   （1.12.11）只把**编辑框**浮出来：位置按被点那一行的矩形现算（见 panel.js
+   的 openBaseEdit），两行读数原地不动，浮层压在标题栏下沿之上、盖住正文顶部，
+   点取消就收回。浮层是标题栏的子节点但绝对定位——不参与 .ht-head 的 flex 排布，
+   所以标题栏高度、右侧那一串图标的位置一概不变。 */
+.ht-bpedit {
   position: absolute;
-  left: var(--ht-pad-panel);
-  right: var(--ht-s2);
-  top: calc(100% - var(--ht-s1));
-  z-index: 6;
-  padding: var(--ht-s2) var(--ht-s2) var(--ht-s1);
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ht-s1);
+  min-width: 236px;
+  padding: var(--ht-s2);
   border-radius: var(--ht-r-sm);
   background: var(--ht-bg-0);
   box-shadow: var(--ht-e2), 0 0 0 1px var(--ht-line);
 }
-/* 浮层里第一行不再跟标签对齐：标签在上、控件在下，左缘对齐就够 */
-#ht-range.is-edit .rw:first-child { align-items: flex-start; }
-/* 标签与输入框的中线对齐：(28 - 16) / 2 = 6。顶对齐的话标签会浮在框沿上，
-   读起来像"这行还没填"。 */
-#ht-range.is-edit .rw:first-child dt { padding-top: 6px; }
-#ht-range.is-edit .rw:first-child dd {
-  flex: 1 1 auto;
-  min-width: 0;
-  white-space: normal;
-  overflow: visible;
-}
-.ht-range.is-edit .bpd {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--ht-s1);
-  width: 100%;
-}
-/* 浮层里输入框按可用宽铺，但给个上限：铺满 500 多像素会让人以为
-   这一格是"备注"而不是"日期时间"。260 刚好装下完整秒数 + 日历按钮。 */
-.ht-range.is-edit .bp-in { max-width: 260px; }
-.ht-range.is-edit .bp-acts { justify-content: flex-start; }
-/* 读数脱出之后，标题栏里少了一块自动吃掉余量的东西——右边的周期与图标组
-   会跟着往左挤。让周期开关接管"把右边推到底"这件事，标题栏看起来才没跳。 */
-#ht-range.is-edit ~ .ht-per { margin-left: auto; }
+/* 浮层里的输入框撑满浮层宽度：浮层本身已经收到 236，再限宽会剩一条空边 */
+.ht-bpedit .bp-in { max-width: none; }
+.ht-bpedit .bp-acts { justify-content: flex-end; }
+/* 正在改的那一行给一点回应：值换成浅底小方块，一眼看出"这一格现在是输入态"。
+   只加背景与内边距，不加边框、不改行高——读数本身仍在原位，跳一下就是对不上。 */
+.rw.is-editing dd { border-radius: var(--ht-r-xs); background: var(--ht-bg-2); }
 .bp-in {
   width: 100%;
   max-width: 208px;
@@ -2120,17 +2140,9 @@
   color: var(--ht-ink-3);
 }
 
-/* 行内说明：一行灰字，与标签左对齐。
-   放行内而不是 title 属性——悬停才出现的解释，在触屏和笔记本上等于没有；
-   而设置页里需要解释的正是"这个开关到底会不会动我的稿子"。
-   不缩进：缩进之后它和下一行的标签错开一截，看着像飘在中间。 */
-.st-desc {
-  flex: 0 0 100%;
-  margin: 0 0 var(--ht-s1);
-  font-size: var(--ht-t2);
-  line-height: var(--ht-lh-body);
-  color: var(--ht-ink-4);
-}
+/* 行内说明（.st-desc）在 1.12.11 撤掉了：二十多行、每行底下一行 11px 灰字，
+   扫读时行与行之间全是字噪音，控件反倒被切碎。解释改挂到标签的 title 上，
+   版面里不再有这一类元素——留着这张样式只会诱使人再放回来。 */
 
 /* 同比的方向胶囊：两个字的按钮，宽度钉死，切换「增加 / 减少」时不抖。
    两个状态长得一样——这是"多了还是少了"，不是"对还是错"，
@@ -2268,13 +2280,30 @@
 }
 .st-ta:focus { outline: 2px solid rgb(var(--ht-brand-rgb) / .45); outline-offset: -1px; }
 
-/* 复选组（起火原因）：短标签自动换行，勾上的才进正文 */
+/* 复选组（起火原因 / 明细列）：短标签自动换行，勾上的才进正文。
+   （1.12.11）标题独占一行、勾选项在标题下面、标题行最右端一个「全选」。
+   原来标题与框挤在同一行：明细列 37 项折成四五行之后，标题被吊在第一行左端，
+   底下那一片框跟它的从属关系得靠猜。分开之后"标题管这一片"是版式本身说的。 */
+.st-row-chks { row-gap: 0; }
+.st-chks-hd {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ht-s2);
+  min-height: 26px;
+}
+/* 「全选」只做两件事：一下全勾 / 全清，再一眼看出勾了几项。
+   所以它比选项自己弱一档（ink-3），位置固定在最右端——
+   跟下面那一整片框的左对齐不能通用：它是操作，不是选项。 */
+.st-chk-all { color: var(--ht-ink-3); }
+.st-chk-all:hover { color: var(--ht-ink-1); }
 .st-checks {
-  flex: 1 1 auto;
+  flex: 1 0 100%;
   display: flex;
   flex-wrap: wrap;
   gap: var(--ht-s1) var(--ht-s3);
-  padding: var(--ht-s1) 0;
+  padding: 0 0 var(--ht-s1);
 }
 .st-chk {
   display: inline-flex;
