@@ -172,8 +172,9 @@
          "能点、但不落盘"——没有任何报错。 */
       HT.SETTINGS.bindable().forEach(r => {
         if (r.t === 'switch') { setSw(r.f, !!cfg[r.cfg]); return; }
-        /* 复选组：配置里是顿号分隔的串，逐个认；没写分隔符的（手工改过配置）也认 */
-        if (r.t === 'checks') {
+        /* 复选组（含「输出组合」那种平铺的 sets）：配置里是顿号分隔的串，
+           逐个认；没写分隔符的（手工改过配置）也认 */
+        if (r.t === 'checks' || r.t === 'sets') {
           const on = String(cfg[r.cfg] || '').split(/[、,，;；\s]+/).filter(Boolean);
           root.querySelectorAll(`[data-f="${r.f}"] input[type="checkbox"]`).forEach(b => {
             b.checked = on.indexOf(b.dataset.n) >= 0;
@@ -258,11 +259,10 @@
       const pvText = q('[data-f="syncPrev"]');
       const pvBtn = q('[data-act="syncRestore"]');
       if (pvBtn) pvBtn.hidden = !pv;
-      if (pvText) {
-        pvText.textContent = pv ? '覆盖前那份（' + HT.cloud.when(pv.at) + '）' : '—';
-        const rowEl = pvText.closest ? pvText.closest('.st-row') : null;
-        if (rowEl) rowEl.hidden = !pv;
-      }
+      /* 值只写时间（1.12.13）：那一行叫「恢复点」，本身就说明了这是什么，
+         再补一句"覆盖前那份"是把行标签又说了一遍。没有底的时候留一个「—」，
+         不整行隐藏——藏起来之后，人下次找不到这一项在哪儿。 */
+      if (pvText) pvText.textContent = pv ? HT.cloud.when(pv.at) : '—';
     }
 
     /** 立即同步：跳过 60 秒限流，拉或推由 cloud.js 判 */
@@ -447,9 +447,6 @@
        输入框是各自一个，切走的那套值就留在自己的框里，保存时一并收走。 */
     function casShow(k) {
       bodyBox.dataset.casset = k === 'week' ? 'week' : 'day';
-      root.querySelectorAll('[data-act="casSet"]').forEach(b => {
-        b.classList.toggle('on', b.getAttribute('data-set') === bodyBox.dataset.casset);
-      });
     }
 
     /* ── 收集并保存 ─────────────────────────────────────── */
@@ -464,7 +461,7 @@
         /* 复选组：按界面上的勾选结果拼回顿号串。全不勾就是空串——
            语义是"一个都不点名"，正文只写一句「其余正在调查中」，
            不做"空就回退全部"的隐藏兜底（那会让取消勾选毫无效果）。 */
-        if (r.t === 'checks') {
+        if (r.t === 'checks' || r.t === 'sets') {
           const box = q(`[data-f="${r.f}"]`);
           const on = box
             ? Array.prototype.slice.call(box.querySelectorAll('input[type="checkbox"]'))
@@ -744,6 +741,10 @@
         if (k === tpSet) return;
         tpStash();
         tpLoad(k);
+        /* （1.12.13）一次切换管三样：段落卡片、输出组合、伤亡数字。
+           它们本来就是"这一套"的三个面——分开切，就会出现"上面在编周报、
+           下面填的还是日报的数"，而界面上没有任何一处提示这件事。 */
+        casShow(k);
         return;
       }
       /* 切「伤亡」填哪一套。两套行都在 DOM 里，这里只换可见的那一套，
@@ -929,9 +930,14 @@
       const W = HT.UPD_WORD;
       /* 只说结论，不把版本号拼进状态里——版本号已经在「当前」那一行。
          ahead 也要写清是哪个号：那句话和「当前」并排读，才不会被理解反。 */
+      /* （1.12.13）只写结论：有新版本就只写那个号（与「当前」那一行的号
+         同一个位置、同一种数字），没有就写「已是最新」。
+         原先的「1.12.13 可用」把"版本号"和"可以更新"两句话说在同一格里，
+         而"可用"这个词还要人自己翻译成"我可以去下"。
+         ahead（分发源落后于本机）也按「已是最新」写：本机确实是最新的，
+         差别在分发源，那条说明只放进悬停——它维护人员才需要看。 */
       latest.textContent = i.ok
-        ? (i.hasNew ? (i.latest + ' 可用')
-          : (i.ahead ? ('分发源为 ' + i.latest) : W.same))
+        ? (i.hasNew ? i.latest : W.same)
         : i.foot;
       latest.classList.toggle('is-new', i.hasNew);
       latest.title = i.ok

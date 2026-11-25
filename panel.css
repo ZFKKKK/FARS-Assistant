@@ -466,33 +466,29 @@
 .ht-ico.ht-gen { color: var(--ht-ac); }
 .ht-ico.ht-gen:hover { background: var(--ht-ac-w); color: var(--ht-ac-d); }
 .ht-ico.ht-gen svg { width: 15px; height: 15px; stroke-width: 2; }
-/* 取数中：静态图标换成一个转圈，**颜色仍是这一颗按钮原来的强调色**。
-   轨道用同一个色的 18%（hsla(185,100%,62%,.2) 那个思路的令牌版），
-   亮的那一段就是 --ht-ac 自己——不是另配一套配色，只是把原色拧出一圈。
-   环的外径 13px、线宽 2px，与放大镜的镜圈（14px 里那个 r=7 的圆）几乎同大：
-   切换时尺寸、颜色、位置都不跳，唯一的变化是"它转起来了"。
+/* 查询：一个环。**静止与查询中是同一个形状**，唯一的变化是"亮的那一段转起来"。
+   轨道（.tr）是同一个强调色的 18%，亮段（.ar）就是 --ht-ac 本身，占 1/4 圈。
+   （1.12.13）之前静止时画放大镜、查询中整颗换成 border 环：切换那一刻按钮上
+   的东西整个被换掉，视线得重新找一次；现在只当它"从停着变成转着"。
 
-   为什么要转：取数要十几秒，这段时间按钮被置灰（is-off）且不画任何进度，
+   为什么要转：一次查询要十几秒，这段时间按钮被置灰（is-off）且不画任何进度，
    屏幕上只剩标题栏那条细进度线——人在按钮上点了却看不到手上那个东西在动，
    就会再点一次。转圈是"我收到了"最省地方的表达，也不跟进度线抢戏。 */
-.ht-ico.ht-gen .ht-spin { display: none; }
-.ht-ico.ht-gen.is-busy > svg { display: none; }
-.ht-ico.ht-gen.is-busy .ht-spin {
-  display: block;
-  width: 13px;
-  height: 13px;
-  border: 2px solid rgb(var(--ht-brand-rgb) / .18);
-  border-top-color: var(--ht-ac);
-  border-radius: 50%;
+.ht-ico.ht-gen .ht-ring { width: 15px; height: 15px; stroke-width: 2.2; }
+.ht-ico.ht-gen .ht-ring circle { fill: none; stroke: var(--ht-ac); }
+.ht-ico.ht-gen .ht-ring .tr { opacity: .18; }
+/* 旋转中心是画布中心，不是元素默认的左上角 */
+.ht-ico.ht-gen .ht-ring .ar { transform-origin: 12px 12px; }
+.ht-ico.ht-gen.is-busy .ht-ring .ar {
   animation: ht-spin var(--ht-d-spin) linear infinite;
 }
 @keyframes ht-spin {
   to { transform: rotate(360deg); }
 }
-/* 系统偏好"减少动态效果"时不转：改成一个静止的、亮一段的环，
+/* 系统偏好"减少动态效果"时不转：环还是那个环，静止亮一段，
    仍然看得出"这一颗在忙"，而不是完全没反馈。 */
 @media (prefers-reduced-motion: reduce) {
-  .ht-ico.ht-gen.is-busy .ht-spin { animation: none; }
+  .ht-ico.ht-gen.is-busy .ht-ring .ar { animation: none; }
 }
 /* 取数中与冷却期都只是"置灰"，按钮自己不画任何进度——
    避免和标题栏那条进度线抢戏，也避免看起来像另一个加载指示器 */
@@ -698,6 +694,14 @@
   overflow: auto;
   overscroll-behavior: contain;
 }
+/* 浮层（设置 / 问答）是 `inset: 0` 挂在这个滚动容器里的，它的上边缘跟着
+   容器的滚动量走：容器被滚过 20px，浮层就上移 20px、标题行被切掉半行。
+   （1.12.13）实测踩到过：设置页里滚到「全选」时，`scrollIntoView` 把沿途
+   每个滚动容器都滚了一遍，.ht-body 也在链上，截图里「设置」只剩半个字。
+   feedback.js 的 HT.veil 会在打开时把容器钉回顶部；这里再把容器关成不可滚，
+   免得浮层开着的时候又有 focus / scrollIntoView 把它推走。 */
+.ht-body:has(> .ht-set:not([hidden])),
+.ht-body:has(> .ht-faq:not([hidden])) { overflow: hidden; }
 
 /* ── 标题栏里的两行读数（1.12.8）────────────────────────
    条件时间 / 查询时间原来占主体顶部两行（上面还有一行统计周期、
@@ -1199,7 +1203,12 @@
   transition: opacity var(--ht-d-press) ease, background-color var(--ht-d-press) ease,
     color var(--ht-d-press) ease, transform var(--ht-d-press) ease;
 }
+/* 它是标题框的一部分，不是框里另外一颗按钮：
+   悬停**标题框**时它跟着一起亮，自己不再有独立的悬停态——
+   两个 hover 各亮各的，看起来就是"标题栏旁边还贴着一个小方块"。
+   按下时仍缩一下：那是"我按到了"的反馈，与"我指着它"是两件事。 */
 .ht-item .fold:hover { color: var(--ht-ink-1); opacity: 1; }
+.ht-item .hd:hover .fold { color: var(--ht-ink-1); opacity: 1; }
 .ht-item .fold:active { transform: scale(.9); }
 .ht-item .fold:focus-visible { outline: 2px solid var(--ht-ac); outline-offset: 1px; }
 .ht-item .fold svg {
@@ -2104,7 +2113,10 @@
 }
 .st-sec h3 {
   margin: 0 0 var(--ht-s2);
-  font-size: var(--ht-t4);
+  /* （1.12.13）13 → 15：原来组标题只比行标签（12px）大 1px，
+     一页读下来分不出"从哪儿另起一块"。三级要靠字号、字重、颜色**一起**拉开：
+     组标题 15/650/主墨、分节 12/650/次墨、行标签 12/400/三档墨。 */
+  font-size: var(--ht-t5);
   font-weight: var(--ht-w-bold);
   letter-spacing: var(--ht-ls-none);
   color: var(--ht-ink-1);
@@ -2133,11 +2145,17 @@
    两处字号同为 11px，只差一个字重——分节是骨架、说明是附注，中间隔着
    整整一级，却长得像同一类字。结构层不跟注释层共用一档色。 */
 .st-sub {
-  margin: var(--ht-s3) 0 var(--ht-s1);
-  font-size: var(--ht-t2);
+  margin: var(--ht-s4) 0 var(--ht-s1);
+  padding-top: var(--ht-s3);
+  /* 一条细线压在上方：分节是"同一块里的另一件事"，靠留白加一道内线就够，
+     不加背景块——设置页本来就是一列行，再套一层色块会碎成马赛克。 */
+  box-shadow: inset 0 1px 0 var(--ht-line);
+  font-size: var(--ht-t3);
   font-weight: var(--ht-w-bold);
   letter-spacing: var(--ht-ls-wide);
-  color: var(--ht-ink-3);
+  /* 再深一档到 ink-1：12px 的加粗字在 ink-2 上仍然只是"深一点的灰"，
+     与下面 12px 的行标签（ink-3）差得太少，扫读时两行看着是同一级。 */
+  color: var(--ht-ink-1);
 }
 
 /* 行内说明（.st-desc）在（1.12.11）撤掉了：二十多行、每行底下一行 11px 灰字，
@@ -2201,16 +2219,18 @@
   min-height: 30px;
   padding: var(--ht-s1) 0;
 }
+/* 行标签是三级里最底下那级（1.12.13）：ink-2 → ink-3。
+   它与分节标题同字号，只能靠颜色分开；上面那级已经压到 ink-2，
+   这一层再压一档，扫读时"组 → 节 → 项"才有纵深。 */
 .st-k {
   /* 88px 装得下 6 个汉字（13px × 6 = 78）。设置里所有标签都压到 6 字以内，
      超了就在这里截断——标签撑宽一列，整页的控件列就跟着左移，
      那才是"一行一行对不上"的来源。 */
   flex: 0 0 88px;
   font-size: var(--ht-t3);
-  /* 与控件第一行文字对齐：控件是 26px 高的盒子，靠 flex 居中即可，
-     标签这行按 26px 行高走，两边中线才落在同一处 */
+  /* 与控件第一行文字对齐：控件是 26px 高的盒子，靠 flex 居中即可 */
   line-height: 26px;
-  color: var(--ht-ink-2);
+  color: var(--ht-ink-3);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2510,16 +2530,25 @@
 /* 模板列表 */
 .st-tpls { display: flex; flex-direction: column; gap: var(--ht-s2); }
 
-/* 编哪一套（1.12.0）：只有一排分段按钮，压在清单上方——它是"下面这份清单
-   是什么"的前提，与面板上「统计周期」那一行同一个位置逻辑。
-   不配标签也不配注解：按钮上「每日 / 每周」已经说清了，再加一句说明
-   会把一行按钮撑成一段话，读起来像是又多了个设置项。 */
-.st-tpset {
+/* 编哪一套 + 这一套的两个动作（1.12.13）：同一行，左切换、右动作。
+   切换按钮回答"现在编的是哪一套"，右边的「恢复默认 / 新建」只对那一套生效——
+   两者并排，动作的归属就不用解释。
+   原来「恢复默认 / 新建」挂在组标题右端，离切换按钮隔着整块卡片列表。 */
+.st-tpbar {
   display: flex;
   align-items: center;
   gap: var(--ht-s2);
   margin: 0 0 var(--ht-s2);
 }
+.st-tpacts {
+  margin-left: auto;
+  display: flex;
+  gap: var(--ht-s2);
+}
+/* 输出组合：两个平铺复选框，不折行、不占满宽 */
+.st-checks-row { flex: 0 0 auto; flex-wrap: nowrap; padding: 0; gap: var(--ht-s3); }
+/* 配置文件的位置：等宽字，读起来像路径而不是一句说明 */
+.st-path { font-family: var(--ht-mono); font-size: var(--ht-t2); letter-spacing: var(--ht-ls-none); }
 /* 「伤亡」里每日 / 每周各一套行，同一时刻只显示一套。
    用 display:none 而不是属性隐藏：屏幕阅读器不会念到藏起来的那四个框，
    Tab 也走不到——两套同样的问题配两个同样的问题，本来就只该被读到一遍。 */

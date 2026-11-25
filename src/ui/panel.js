@@ -76,8 +76,8 @@
              写在模板里就等于同时有两个地方定义同一件事。 -->
         <dl class="ht-range" id="ht-range"></dl>
         <span class="ht-seg ht-per" id="ht-per" role="group" aria-label="统计周期"></span>
-        <button class="ht-ico ht-gen" id="ht-gen" type="button" title="按条件时间取数并成文"
-                aria-label="查询" aria-disabled="true">${HT.ICON.search}<i class="ht-spin" aria-hidden="true"></i></button>
+        <button class="ht-ico ht-gen" id="ht-gen" type="button"
+                aria-label="按条件时间查询成文" aria-disabled="true">${HT.ICON.ring}</button>
         <!-- 拿走成品：复制全文 / 导出（清单或统计报表二选一）。只用图标，
              动词退进 aria-label 与悬停提示——标题栏里已经有六颗按钮。 -->
         <button class="ht-ico" id="ht-copy" type="button" title="复制全部"
@@ -86,11 +86,10 @@
                 aria-haspopup="menu" aria-expanded="false" aria-disabled="true">${HT.ICON.download}</button>
         <!-- 次要功能收在右上角一组，只用图标、压到墨 4：
              标题栏只留一个被强调的动作（查询），其余靠位置与明度退到后面。
-             （1.12.11）设置从"齿轮"换成三根滑块、问答从"圆圈问号"换成书：
-             齿轮 13px 下是一圈锯齿，糊成一个实心点；圆圈问号跟状态栏那个
-             圆点感叹号（未登录 / 未到点）撞形。滑块与书在 13px 下还剩各自的轮廓。 -->
+             （1.12.13）设置换回齿轮（齿减到 8 根、中心留孔，13px 下仍数得出齿），
+             问答仍是一本书：三根滑块的形状更像"参数调节"，不如齿轮直接。 -->
         <span class="ht-minor" id="ht-minor">
-          <button class="ht-ico ht-ico-s" id="ht-cfg" type="button" aria-label="打开设置">${HT.ICON.sliders}</button>
+          <button class="ht-ico ht-ico-s" id="ht-cfg" type="button" aria-label="打开设置">${HT.ICON.gear}</button>
           <button class="ht-ico ht-ico-s" id="ht-help" type="button" title="口径与常见问题"
                   aria-label="打开口径与常见问题" aria-expanded="false">${HT.ICON.book}</button>
           <button class="ht-ico ht-ico-s" id="ht-close" type="button" aria-label="收起面板（Esc）">${HT.ICON.x}</button>
@@ -126,7 +125,7 @@
       <div class="ht-body">
         <!-- 主体里不再有"时间行 + 复制导出"那一块：（1.12.8）起它们全在标题栏，
              这里直接从正文开始。面板宽度也随之为标题栏加宽（见 panel.css #ht-panel）。 -->
-        <div id="ht-out"><div class="ht-empty">${HT.ICON.ghost}<span>点查询图标取数并成文</span></div></div>
+        <div id="ht-out"><div class="ht-empty">${HT.ICON.ghost}<span>点查询图标，按条件时间成文</span></div></div>
         <div class="ht-faq" id="ht-faq" hidden>
           <div class="fq-head">
             <button class="fq-back" id="ht-fqback" type="button" aria-label="返回（Esc）">${HT.ICON.back}</button>
@@ -352,7 +351,7 @@
       if (!sp || outBox.querySelector('.ht-item')) return;
       /* 空态只说下一步做什么。"未到点、取的是上一周期"这件事不用再写一遍——
          顶上两行时间（基准 21 日 18 时 / 查询 20 日 18 时）已经把差异摆在明面上。 */
-      sp.textContent = '点查询取数成文';
+      sp.textContent = '点查询图标生成简报';
     }
 
     /* ── 状态 ─────────────────────────────────────────────── */
@@ -409,7 +408,7 @@
       /* 没到条件时间不是错误：按钮照样能取上一周期，只是取的不是今天。
          所以是黄圈叹号，不是红圈——红只留给真的出错。 */
       else if (state === 'pending' && cfg && cfg.baseAt)
-        setFoot(SN('pending'), 'warn', '这个条件时间还没到，取数会拿不到数据');
+        setFoot(SN('pending'), 'warn', '这个条件时间还没到，查询会拿不到数据');
       else if (state === 'pending') setFoot(SN('pending'), 'warn', '未到条件时间，现在查询取的是上一周期');
       else if (state === 'ready') setFoot(SN('ready'), 'ok', '已经过了条件时间，可以查询');
       else if (state === 'running') setFoot(SN('running'), 'run', '正在查询…');
@@ -887,7 +886,7 @@
     function sessGo(anchor) {
       const url = String((HT.ORIGIN || '') + '/');
       try { g.open(url, '_blank', 'noopener'); } catch (e) { /* 被拦就自己开标签 */ }
-      hint('已打开站点，登录后这里接着取数', anchor || btnGen);
+      hint('已打开站点，登录后回来查询', anchor || btnGen);
       watchSess();
     }
 
@@ -990,24 +989,29 @@
          统计周期不在这里——它是开关不是读数，紧挨着查询按钮放（1.12.8）。
          两行都交给 showMeta 现画：窗口跟着条件时间与周期一起变。 */
       rangeBox.innerHTML =
-        '<div class="rw"><dt>条件时间</dt><dd title="' + esc(W.dayRange) + '">' +
+        '<div class="rw"><dt>条件时间</dt><dd>' +
         `<button type="button" id="ht-base" class="ht-base${W.explicit ? ' is-set' : ''}"` +
-        ' title="点这里改：取数按这一刻结算">' +
+        ` aria-label="条件时间 ${esc(W.queryText)}，点击修改">` +
         `${esc(W.queryText)}<i aria-hidden="true">▾</i></button></dd></div>` +
         '<div class="rw"><dt>查询时间</dt><dd>' +
         `<span class="q">${esc(queryAtText())}</span></dd></div>`;
+      /* 这一轮的窗口区间挂在容器上，不挂 title：标题栏不要悬停黑框（1.12.13），
+         但自检要能读到"点周之后窗口确实换了"——data-win 不显示、不打断视线，
+         也是调试时唯一能一眼看出"现在取的是哪一段"的地方。 */
+      rangeBox.dataset.win = W.dayRange;
       /* 周期开关：两颗按钮就是两套模板的开关，切换会把窗口换成对应的那一段
          （当日 24 小时 / 本周一至今）。不带「统计周期」四个字——
          标题栏没有第二行给它，而"日｜周"本身已经说明了维度。
          （1.12.11）从「每日 / 每周」压成「日 / 周」：两颗两字按钮在标题栏里
          占 84px，压到 52px 之后，读数那一块能多出两个字的位置给完整日期，
          而"日 / 周"在"统计周期"这个分组里不会有第二种读法。
-         完整说法退进 title，悬停仍然看得到。 */
+         （1.12.13）连 title 一起撤了：标题栏是常驻的一条，鼠标划过就冒出一个
+         黑框，比它给出的那点信息更吵。完整说法留在 aria-label 里给读屏用。 */
       perBox.innerHTML =
         '<button type="button" data-per="day"' + (per === 'day' ? ' class="on"' : '') +
-        ' title="日：条件时间往前 24 小时" aria-label="统计周期：日">日</button>' +
+        ' aria-label="统计周期：日（条件时间往前 24 小时）">日</button>' +
         '<button type="button" data-per="week"' + (per === 'week' ? ' class="on"' : '') +
-        ' title="周：本周一 0 时至条件时间" aria-label="统计周期：周">周</button>';
+        ' aria-label="统计周期：周（本周一 0 时至条件时间）">周</button>';
       /* 下拉上沿贴着标题栏下沿：标题栏高度随字号会变，写死在 CSS 里
          遇到大字号就会压住状态那一行，所以按实测高度挪。 */
       ckPop.style.top = (head.offsetHeight + 2) + 'px';

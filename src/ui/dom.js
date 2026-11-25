@@ -95,13 +95,17 @@
    */
   const icon = d => '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">' + d + '</svg>';
   const ICON = {
-    /* 设置：三根带滑块的横线（adjustments-horizontal）。
-       （1.12.11）之前是齿轮：24 格画布上那一圈齿在 13px 里退化成一块实心团，
-       旁边再压到墨 4，看上去就是一个脏点。滑块组只有三根线加三个小圈，
-       缩到 13px 仍然是"三条线、三个珠"——形不成团。 */
-    sliders: icon('<path d="M4 6h7"></path><circle cx="13" cy="6" r="2"></circle><path d="M17 6h3"></path>' +
-      '<path d="M4 12h2"></path><circle cx="8" cy="12" r="2"></circle><path d="M12 12h8"></path>' +
-      '<path d="M4 18h8"></path><circle cx="14" cy="18" r="2"></circle><path d="M18 18h2"></path>'),
+    /* 设置：齿轮，但只画"能看到形状"的那几笔。
+       （1.12.11）曾经换成三根滑块，理由是 12 齿的齿轮在 13px 下糊成一团；
+       但滑块本身是"参数调节"的意思，落在"设置"这颗按钮上反而要人多想一步。
+       这里回到齿轮，齿减到 8 根、齿短、中心留孔：13px 下仍能数出齿，
+       放大之后是一颗正经齿轮——形状与含义对得上。 */
+    gear: icon('<circle cx="12" cy="12" r="6.3"></circle>' +
+      '<circle cx="12" cy="12" r="2.3"></circle>' +
+      '<path d="M12 3.2v2.5"></path><path d="M12 18.3v2.5"></path>' +
+      '<path d="M3.2 12h2.5"></path><path d="M18.3 12h2.5"></path>' +
+      '<path d="M5.8 5.8l1.8 1.8"></path><path d="M16.4 16.4l1.8 1.8"></path>' +
+      '<path d="M18.2 5.8l-1.8 1.8"></path><path d="M7.6 16.4l-1.8 1.8"></path>'),
     x: icon('<path d="M18 6l-12 12"></path><path d="M6 6l12 12"></path>'),
     copy: icon('<path d="M7 7m0 2.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667z"></path>' +
       '<path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1"></path>'),
@@ -133,10 +137,15 @@
        这个仍留给"重新拉云端配置"一类真正是刷新的地方。 */
     refresh: icon('<path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4"></path>' +
       '<path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"></path>'),
-    /* 查询：标题栏主按钮。按条件时间取数并成文，动作就是"查一次"，
-       放大镜比绕圈箭头更贴近这个词，也不会被理解成"刷新页面"。 */
-    search: icon('<path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"></path>' +
-      '<path d="M21 21l-6 -6"></path>'),
+    /* 查询：一个环。轨道是同一个强调色的 18%，亮段占四分之一圈。
+       静止时它就长这样，点下去只是**开始转**——不像"放大镜换成转圈"那样
+       把按钮上的东西整个换掉，视线不用重新找它。
+       缺口是刻意留的：整圈的环看不出在转，那 1/4 的空档就是给旋转当参照的。
+       两段 circle 而不是一条 path：轨道与亮段要分别改色，一条 path 做不到。 */
+    ring: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" class="ht-ring">' +
+      '<circle class="tr" cx="12" cy="12" r="8.4"></circle>' +
+      '<circle class="ar" cx="12" cy="12" r="8.4" stroke-dasharray="13.2 39.6"></circle>' +
+      '</svg>',
     minus: icon('<path d="M5 12l14 0"></path>'),
     plus: icon('<path d="M12 5l0 14"></path><path d="M5 12l14 0"></path>'),
     /* ── 编辑器段落操作：上移 / 下移 / 删掉这一段 ── */

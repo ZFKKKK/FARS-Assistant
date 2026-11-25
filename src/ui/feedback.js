@@ -285,9 +285,35 @@
   HT.veil = function (el, exitMs) {
     const EXIT = exitMs || 130;
     let t = 0;
+    /* 浮层是 `inset: 0` 挂在**内容滚动容器**（.ht-body）里的，它的 top 跟着
+       容器的滚动量走：容器被滚过 20px，整块浮层就上移 20px，标题行被容器
+       上边缘切掉半行。这不是理论问题——设置页里 `scrollIntoView` 找那个
+       「全选」框时会把沿途所有滚动容器一起滚，.ht-body 正好也在链上。
+       所以打开时把容器钉回顶部，关掉再滚回去：浮层盖住了底下，这一步看不见。 */
+    let keepTop = null;
+    const pin = () => {
+      const sc = el.parentElement;
+      if (!sc || sc.scrollTop === 0) return;
+      keepTop = sc.scrollTop;
+      sc.scrollTop = 0;
+    };
+    const unpin = () => {
+      const sc = el.parentElement;
+      if (keepTop && sc) sc.scrollTop = keepTop;
+      keepTop = null;
+    };
+    /* 打开之后也不能让它再动：`.ht-body` 关成 overflow: hidden 只挡得住滚轮，
+       `scrollIntoView` / 聚焦照样能改 scrollTop（设置页就差这一个字）。
+       与其猜谁会来推它，不如一推就顶回去。 */
+    if (el.parentElement) {
+      el.parentElement.addEventListener('scroll', () => {
+        if (!el.hidden && el.parentElement.scrollTop) el.parentElement.scrollTop = 0;
+      }, { passive: true });
+    }
     return {
       show() {
         clearTimeout(t);
+        pin();
         el.classList.remove('is-out');
         el.hidden = false;
         /* 同名动画不会自己重放：摘掉类、读一次布局把旧状态冲掉，再加回来。
@@ -305,6 +331,7 @@
         t = setTimeout(() => {
           el.hidden = true;
           el.classList.remove('is-out');
+          unpin();
           if (done) done();
         }, EXIT + 20);
       }

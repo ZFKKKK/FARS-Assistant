@@ -145,15 +145,30 @@
 
     btn: (r) => row(r.k, btn(r.act, r.text), r.desc),
 
+    /* 输出组合：一行几个平铺复选框（日模板 / 周模板）。
+       为什么不复用 checks：那一套是"标题独占一行 + 右端全选 + 选项折行"，
+       为的是起火原因 8 项、明细列 37 项那种规模；这里只有两项，摊成一行就够，
+       摆成小节反而比选项本身还占地方。
+       data-n 直接写套名（day / week）：collect 的 checks 分支原样收走，
+       存进配置就是「day、week」这样的串，与其它复选组同一条读写路径。 */
+    sets: (r) => row(r.k, '<div class="st-checks st-checks-row" data-f="' + r.f + '">' +
+      (r.items || []).map(it =>
+        '<label class="st-chk"><input type="checkbox" data-n="' + it.v + '">' +
+        '<span>' + esc(it.t) + '</span></label>').join('') + '</div>', r.desc),
+
     /* 只读展示：存储占用、诊断计数、版本号。同一行可以再挂几个按钮 */
     note: (r) => row(r.k,
       '<span class="st-unit" data-f="' + r.f + '">—</span>' +
       (r.btns || []).map(b => btn(b.act, b.text, b.hidden ? ' hidden' : '')).join(''), r.desc),
 
-    /* 备份：两个按钮 + 一个隐藏的 file input（导入用） */
+    /* 配置文件落在哪：只报位置，不再挂两颗按钮——（1.12.13）导出 / 导入
+       上移到备份组标题的右端，这一行就只剩"东西存在哪儿"这一个事实。
+       显示的是真正的存储位置（扩展的 chrome.storage.local），不是磁盘路径：
+       配置从来没有落成过磁盘文件，编一个 ~/config.json 只会让人去找。 */
     file: () => row('配置文件',
-      btn('exp', '导出备份') + btn('imp', '导入备份') +
-      '<input type="file" accept=".json,application/json" data-f="impFile" hidden>'),
+      '<span class="st-unit st-path" data-f="cfgPath">chrome.storage.local</span>' +
+      '<input type="file" accept=".json,application/json" data-f="impFile" hidden>',
+      '配置与模板都存在扩展的本地存储里；导出会存成一份 JSON 到浏览器下载目录'),
 
     /* 宿主容器：内容由 settings.js 动态画（模板列表 / 诊断日志） */
     body: (r) => r.body
@@ -213,25 +228,50 @@
        分成两个抽象名字的组时，想改一句话要在两组之间来回找。 */
     {
       id: 'tpl', title: '模板',
-      acts: [{ act: 'tplReset', text: '恢复默认' }, { act: 'tplAdd', text: '新建' }],
-      /* 段落卡片放最前：进来先看见稿子有哪几段，这是这一组的主体。
-         用 body 行而不是组的 body 字段——组字段按约定排在所有行之后，
-         那样卡片会被挤到「口径」「人数」下面去。 */
+      /* 组头不再挂按钮（1.12.13）：恢复默认 / 新建恢复的是"当前这一套"，
+         只有站在切换按钮旁边才说得清是哪一套。挂在组标题右端时，
+         它离切换按钮隔着整块列表，点之前得先想一下现在编的是日还是周。 */
       rows: [
-        /* 编哪一套模板（1.12.0）。每日四段、每周两段，两套各自保存；
-           编辑器一次只编一套，另一套原样留在内存里——切过去切回来不该丢东西。
-           放在卡片上面而不是下面：它是"下面这份清单是什么"的前提，
-           与面板上「统计周期」那一行同一个道理。 */
+        /* 编哪一套（1.12.0）+ 这一套的两个动作，同一行：
+           左边决定"现在编的是哪一套"，右边是"对这一套做什么"。
+           日 / 周同时决定下面三块内容——输出组合、段落卡片、伤亡数字，
+           它们是同一套的东西；各配一个切换按钮，就会出现"上面是日、下面是周"。 */
         {
           t: 'body',
-          body: '<div class="st-tpset">' +
+          body: '<div class="st-tpbar">' +
             '<span class="ht-seg st-tpseg" role="group" aria-label="编辑哪一套模板">' +
-            '<button type="button" data-act="tplSet" data-set="day">每日</button>' +
-            '<button type="button" data-act="tplSet" data-set="week">每周</button>' +
+            '<button type="button" data-act="tplSet" data-set="day">日</button>' +
+            '<button type="button" data-act="tplSet" data-set="week">周</button>' +
             '</span>' +
-            '</div>'
+            '<span class="st-tpacts">' +
+            btn('tplReset', '恢复默认') + btn('tplAdd', '新建') +
+            '</span></div>'
         },
+
+        /* 输出组合（1.12.13）：这一期出稿包含哪几套模板。
+           行上带 set：切到「日」就是 daySets、切到「周」就是 weekSets——
+           同一个位置回答同一个问题，不必为两套各开一屏。 */
+        {
+          k: '输出组合', t: 'sets', f: 'daySets', cfg: 'daySets', set: 'day',
+          items: [{ v: 'day', t: '日模板' }, { v: 'week', t: '周模板' }],
+          desc: '日模式每期出稿包含哪几套模板；勾两套就是两份正文一起出'
+        },
+        {
+          k: '输出组合', t: 'sets', f: 'weekSets', cfg: 'weekSets', set: 'week',
+          items: [{ v: 'day', t: '日模板' }, { v: 'week', t: '周模板' }],
+          desc: '周模式每期出稿包含哪几套模板；默认周模板 + 日模板（周报同时报当日）'
+        },
+
+        /* 段落卡片：进来就能看见这一套稿子有哪几段。 */
         { t: 'body', body: '<div class="st-tpls" data-f="tpls"></div>' },
+
+        /* 伤亡紧接卡片（1.12.13）：这几个数是**替换进上面那些句子的数字**，
+           所以跟着模板走、位置在模板之下；口径讲的是"怎么算"，排在它后面。
+           两套数同时在 DOM 里（不在的那套 display:none），保存时一起读——
+           切过去再切回来，不会被"只读当前那套"吃掉。 */
+        { k: '伤亡', t: 'sub' },
+        ...casRows('day'),
+        ...casRows('week'),
 
         { k: '口径', t: 'sub' },
         /* cfg 只用于对账（它绑的是 coreTowns），读写走 coreSel，不走 fill/collect 的循环 */
@@ -248,30 +288,7 @@
         {
           k: '并入两江', t: 'switch', f: 'townMerge', cfg: 'townMerge',
           desc: '渝北、江北、两江新区合并为「两江」，起数相加'
-        },
-
-        /* 人数这几个数每期都要改，但它们不是"设置项"，是替换进句子的数字——
-           句子的措辞在段落模板里（{{f:ph.casualty}} / {{f:cas.hurt}} 那两个标签）。
-           分开放的理由：数字天天变、措辞一年才改一次，混在一格里就会
-           "为了改一个数，把整句话重打一遍"。 */
-        { k: '伤亡', t: 'sub' },
-        /* 每日与每周各一套数（1.12.0）。每日那套填的是**今年以来**的累计
-           （「火灾造成53人受伤，39人死亡」），每周那套填**本周**从周报上抄的数。
-           两者的区别只有窗口，问句完全相同，所以不并排摆成两截、也不做两份设置页：
-           一个切换按钮，先把当前那套的值留在 DOM 里，再换另一套显示。
-           两套行同时在 DOM 里（不在的用 display:none），保存时一起读——
-           切过去再切回来，不会被"只读当前那套"吃掉。 */
-        {
-          t: 'body',
-          body: '<div class="st-tpset">' +
-            '<span class="ht-seg st-casseg" role="group" aria-label="填哪一套伤亡数字">' +
-            '<button type="button" data-act="casSet" data-set="day">每日</button>' +
-            '<button type="button" data-act="casSet" data-set="week">每周</button>' +
-            '</span>' +
-            '</div>'
-        },
-        ...casRows('day'),
-        ...casRows('week')
+        }
       ]
     },
     {
@@ -341,6 +358,10 @@
     },
     {
       id: 'bak', title: '备份',
+      /* 导出 / 导入上移到组标题右端（1.12.13）：它们是这一组仅有的两个动作，
+         摊在"配置文件"那一行里时，那一行既说"存在哪儿"又说"怎么办"，
+         读起来是两件事挤在一格里。现在标题行只说动作，行里只说位置。 */
+      acts: [{ act: 'exp', text: '导出' }, { act: 'imp', text: '导入' }],
       rows: [
         { t: 'file' },
         { k: '存储占用', t: 'note', f: 'used', desc: '配置与模板占用的本机空间' }
@@ -354,18 +375,22 @@
            · 没同步成（断网、服务器忙）时露出「立即同步」；
            · 云端覆盖过本机时露出「还原」，退回归属那一份（只留一层）。
          开关「自动同步」不绑 cfg，它存在 cloudSync 那把键里。 */
+      acts: [{ act: 'syncRestore', text: '还原', hidden: true }],
       rows: [
         {
           k: '同步', t: 'note', f: 'syncStat',
           btns: [{ act: 'syncNow', text: '立即同步', hidden: true }]
         },
+        /* 「恢复点」（1.12.13）：原来叫「上一份」，口语，也说不清它到底是什么——
+           它是"云端覆盖本机之前，本机那份留的底"。名字取备份行业的 restore point，
+           与右上的「还原」是同一个词根，点之前就知道会退到哪儿。
+           位置也上移到「自动同步」之上：它是一份**已有的数据**，
+           与上面那行"上次什么时候同步的"同类；自动同步是开关，放最后。
+           值只写时间：那一行本来就只有"什么时候的底"这一个事实。 */
+        { k: '恢复点', t: 'note', f: 'syncPrev' },
         {
           k: '自动同步', t: 'switch', f: 'syncAuto',
           desc: '换机器不用重新配；保存后自动上传，打开站点时取回较新的一份'
-        },
-        {
-          k: '上一份', t: 'note', f: 'syncPrev',
-          btns: [{ act: 'syncRestore', text: '还原', hidden: true }]
         }
       ]
     },
@@ -377,15 +402,19 @@
          （1.9.1）撤掉「重新加载」那一行：浏览器扩展页自己就有刷新，
          而且换了安装包之后真正该做的是"在扩展页点一下刷新"——
          在这儿再摆一颗按钮，两处做同一件事，还容易让人以为它能换版本。 */
+      /* 下载 / 复制地址上移到组标题右端（1.12.13）：它们是"拿到新版"的两个动作，
+         与新版本号是同一件事，不该埋在「更新」那一行的末尾。
+         行标签也从「更新」改成「最新」——这一行回答的是"最新是哪个版本"，
+         不是"要不要更新"。 */
+      acts: [
+        { act: 'updGet', text: '下载', hidden: true },
+        { act: 'updCopy', text: '复制地址', hidden: true }
+      ],
       rows: [
         { k: '当前', t: 'note', f: 'verLocal' },
         {
-          k: '更新', t: 'note', f: 'verLatest',
-          btns: [
-            { act: 'updRetry', text: '重试', hidden: true },
-            { act: 'updGet', text: '下载', hidden: true },
-            { act: 'updCopy', text: '复制地址', hidden: true }
-          ]
+          k: '最新', t: 'note', f: 'verLatest',
+          btns: [{ act: 'updRetry', text: '重试', hidden: true }]
         }
       ]
     }
@@ -409,7 +438,7 @@
       out.push('<section class="st-sec">');
       if (gp.acts && gp.acts.length) {
         out.push('<div class="st-h"><h3>' + esc(gp.title) + '</h3><span class="st-h-act">' +
-          gp.acts.map(a => btn(a.act, a.text)).join('') + '</span></div>');
+          gp.acts.map(a => btn(a.act, a.text, a.hidden ? ' hidden' : '')).join('') + '</span></div>');
       } else {
         out.push('<h3>' + esc(gp.title) + '</h3>');
       }
@@ -440,7 +469,7 @@
     return list;
   };
 
-  const BINDABLE_TYPES = { switch: 1, num: 1, text: 1, checks: 1 };
+  const BINDABLE_TYPES = { switch: 1, num: 1, text: 1, checks: 1, sets: 1 };
   const bindable = () => rows().filter(r => r.cfg && BINDABLE_TYPES[r.t]);
 
   /* ── 配置键归档 ─────────────────────────────────────────
@@ -458,6 +487,10 @@
     templates: 'ui',
     /* 周报两段。与 templates 同一个编辑器、同一套占位符，只是内容不同。 */
     weekTemplates: 'ui',
+    /* 输出组合（1.12.13）：日 / 周两种模式下，每期出稿包含哪几套模板。
+       存成顿号串（'week、day'），与起火原因、导出列同一条读写路径。 */
+    daySets: 'ui',
+    weekSets: 'ui',
     shortTown: 'ui',
     townMerge: 'ui',
     coreTowns: 'ui',

@@ -271,15 +271,17 @@
    * 两套共用同一份归一化（config.js 的 normTemplates）与同一个编辑器，
    * 所以字段、写法、插入菜单完全一致，切换周期不改变任何编辑能力。
    */
-  function tplListOf(cfg) {
+  /** 取哪一套模板。第三参 set 显式指定（'day' / 'week'）——
+   *  （1.12.13）起一轮可能同时出两套，不能再从 cfg.period 猜"这一套是谁"。 */
+  function tplListOf(cfg, set) {
     if (!cfg) return HT.DEFAULT_TEMPLATES || [];
-    const week = cfg.period === 'week';
+    const week = (set || cfg.period) === 'week';
     const own = week ? cfg.weekTemplates : cfg.templates;
     return own || (week ? HT.DEFAULT_WEEK_TEMPLATES : HT.DEFAULT_TEMPLATES) || [];
   }
 
-  function buildSegments(cfg) {
-    const tpls = tplListOf(cfg);
+  function buildSegments(cfg, set) {
+    const tpls = tplListOf(cfg, set);
     return tpls.filter(t => t.on !== false).map((t, i) => {
       const text = String(t.text == null ? '' : t.text);
       return {

@@ -247,6 +247,13 @@
     /* 周报那两段的正文。与 templates 同一套占位符、同一个编辑器，
        只是默认内容不同（本周 + 本年）。 */
     weekTemplates: DEFAULT_WEEK_TEMPLATES,
+    /* 输出组合（1.12.13）：日 / 周两种模式下，每期出稿包含哪几套模板。
+       day  = 日模板（templates），week = 周模板（weekTemplates），顿号分隔。
+       默认：日模式只出日模板；周模式**周模板 + 日模板**——周报那两天
+       （周日与周一）既要报本周，也要报当日，这是原来的手工流程。
+       顺序即出稿顺序：写 'week、day' 就先周后日。 */
+    daySets: 'day',
+    weekSets: 'week、day',
     shortTown: true,                     // 区域用简称
     /* 渝北、江北并入两江：系统里三个区域是分开的（取数、统计都不动），
        只是正文输出时合成「两江」一处，起数相加。
@@ -476,6 +483,31 @@
     return a;
   }
 
+  /** 套名白名单。只认这两套：多一个名字，run 里就多一条取不到数的分支。 */
+  const SET_NAMES = ['day', 'week'];
+
+  /** 输出组合归一化：只留白名单里的套名、去重、保序（顺序即出稿顺序）。
+   *  空串 / 全是非法值 → 回落到默认那一套，而不是"一套都不出"：
+   *  出空稿比出默认稿更难查——界面上什么也没有，人只会看到一片空白。 */
+  const normSets = (v, dflt) => {
+    const list = (Array.isArray(v) ? v : String(v == null ? '' : v).split(/[、,，;；\s]+/))
+      .map(x => String(x).trim()).filter(x => SET_NAMES.indexOf(x) >= 0);
+    const out = [];
+    list.forEach(x => { if (out.indexOf(x) < 0) out.push(x); });
+    return out.length ? out.join('、') : dflt;
+  };
+
+  /** 这一轮要出哪几套（给 run 用）。period 是面板当前周期。 */
+  const setsOf = (cfg, period) => {
+    const p = period === 'week' ? 'week' : 'day';
+    const raw = cfg ? cfg[p === 'week' ? 'weekSets' : 'daySets'] : '';
+    const list = String(raw == null ? '' : raw).split(/[、,，;；\s]+/)
+      .filter(x => SET_NAMES.indexOf(x) >= 0);
+    const out = [];
+    list.forEach(x => { if (out.indexOf(x) < 0) out.push(x); });
+    return out.length ? out : [p];
+  };
+
   /** 任意来源的配置对象 → 合法配置（不抛错，坏值静默回落默认） */
   function normalizeCfg(c) {
     /* 模板形态只有在"读到的配置还是旧形态"时升一次，升完即写 tplVer。
@@ -488,6 +520,8 @@
        它是（1.12.0）才有的，读到的要么是这一版写的，要么是空的。 */
     cfg.weekTemplates = normTemplates(cfg.weekTemplates, null, false, DEFAULT_WEEK_TEMPLATES);
     cfg.period = cfg.period === 'week' ? 'week' : 'day';
+    cfg.daySets = normSets(cfg.daySets, DEFAULT_CFG.daySets);
+    cfg.weekSets = normSets(cfg.weekSets, DEFAULT_CFG.weekSets);
     cfg.tplVer = DEFAULT_CFG.tplVer;
     delete cfg.segments;
     cfg.anchor = normAnchor(cfg.anchor);
@@ -803,6 +837,7 @@
     META, NSEG, MAX_TPL, AUTO_KEYS, DEFAULT_TEMPLATES, DEFAULT_WEEK_TEMPLATES, DEFAULT_CFG, DEFAULT_PROFILE,
     CAS_FIRE_YOY_TEXT,
     normAnchor, normBaseAt, normalizeCfg, normalizeSegments, normTemplates, blocksToText, exportColsOf,
+    normSets, setsOf,
     loadCfg, saveCfg,
     resetTemplates, exportCfg, importCfg, storageInfo
   });

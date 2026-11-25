@@ -117,7 +117,7 @@
       tog.setAttribute('aria-label', '数据校验：' +
         (bad ? bad + ' 项待核' : summary.total + ' 项全部通过'));
       tog.title = (bad ? `${bad} 项需要核对` : `${summary.total} 项全部通过`) +
-        (summary.at ? ` · 取数 ${summary.at}` : '');
+        (summary.at ? ` · 查询 ${summary.at}` : '');
       mode = bad ? 'issue' : 'all';
       syncSeg();
       /* 结果到了也**不自动展开**：这一层是下拉，常驻展开就又是占版面的一行。

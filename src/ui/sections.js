@@ -203,6 +203,10 @@
       items.forEach(it => {
         const d = HT.el('div', 'ht-item');
         d.dataset.label = it.label;
+        /* 这一段的来历（'day' / 'week'）。周模式默认同时出周模板与日模板，
+           两套标题可能都叫「警情数据」，界面上分不出谁是谁；
+           这个属性不显示，但自检与调试能一眼看出"这 6 段是哪两套拼的"。 */
+        if (it.set) d.dataset.set = it.set;
         const lb = HT.el('div', 'lb');
 
         /* 标题整行可点：只做收起/展开。
@@ -262,11 +266,12 @@
         /* 收起/展开：紧贴标题的**第一个**图标，列表态与专注态同一个位置。
            上一版一度把它挪到行尾，结果专注态里它跑到「复制 / A− / A+」右边去了——
            那三个是"对这一段做什么"，箭头是"这一段露不露"，后者该在更前面。
-           固定次序：标题 → 箭头 → 动作 → 专注/恢复。 */
+           固定次序：标题 → 箭头 → 动作 → 专注/恢复。
+           （1.12.13）不给 title：它坐在标题框里，鼠标划过标题框时箭头自己会亮，
+           再冒一个黑框出来只是在说"这也是个按钮"——而它本来就长在按钮里面。 */
         const foldBtn = HT.el('button', 'fold');
         foldBtn.type = 'button';
         foldBtn.innerHTML = ICON.foldOpen;
-        foldBtn.title = '收起这一段';
         foldBtn.setAttribute('aria-label', `收起「${it.label}」`);
         foldBtn.setAttribute('aria-pressed', 'false');
 
