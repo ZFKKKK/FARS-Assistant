@@ -90,18 +90,24 @@
        方向在一行里出现两次（按钮 + 联动字）是刻意的：按钮是操作，
        联动字是句子的一部分；两者同源（只存一个 up/down），
        所以不会出现"人数减少、幅度上升"这种自相矛盾的写法。 */
+    /* 同比那一行：方向按钮 + 人数（+ 幅度）。`noPct` 去掉幅度那一格——
+       周报那句本来就不带百分比（config.js 的 wkCasYoy → casYoySentence 传 pct:false，
+       文书习惯是「伤人数同比减少3人、亡人数同比增加1人」，人数之间用顿号）。
+       界面跟着句子走：句子用不到的数，就不该让人填。 */
     dirNum: (r) =>
-      '<div class="st-row st-row-dir"><span class="st-k"' +
+      '<div class="st-row st-row-dir' + (r.noPct ? ' st-row-dir-nopct' : '') + '">' +
+      '<span class="st-k"' +
       (r.desc ? ' title="' + esc(r.desc) + '"' : '') + '>' + esc(r.k) + '</span><div class="st-v">' +
       '<button class="st-dir" type="button" data-dir="' + r.dir + '" aria-pressed="true"' +
       (r.tip ? ' title="' + esc(r.tip) + '"' : '') + '>增加</button>' +
       '<input class="st-in st-num" type="number" min="0" step="1" data-f="' + r.f + '"' +
       ' aria-label="' + esc(r.k) + '人数">' +
       '<span class="st-unit">' + esc(r.unit || '') + '</span>' +
-      '<span class="st-dirw" data-w="' + r.dir + '">上升</span>' +
-      '<input class="st-in st-num" type="number" min="0" step="0.1" data-f="' + r.f2 + '"' +
-      ' aria-label="' + esc(r.k) + '幅度">' +
-      '<span class="st-unit">' + esc(r.unit2 || '') + '</span>' +
+      (r.noPct ? '' :
+        '<span class="st-dirw" data-w="' + r.dir + '">上升</span>' +
+        '<input class="st-in st-num" type="number" min="0" step="0.1" data-f="' + r.f2 + '"' +
+        ' aria-label="' + esc(r.k) + '幅度">' +
+        '<span class="st-unit">' + esc(r.unit2 || '') + '</span>') +
       '</div></div>',
 
     /* 多行文本：整句由人维护的那几句（人数结句 / 人数同比）。
@@ -196,6 +202,9 @@
     const K = k => (w ? 'week' + k.charAt(0).toUpperCase() + k.slice(1) : k);
     const emptyDesc = '留空取平台值，填写后以填写值为准';
     const yoyDesc = '人数与幅度填正数，方向点按钮切换；人数留空则此项不出现在正文';
+    /* 周报那句没有百分比（见 config.js 里 wkCasYoy 的 pct:false），
+       所以每周这一套只填人数，幅度那一格连同「上升 / 下降」的联动字一起撤掉。 */
+    const yoyDescW = '只填人数，方向点按钮切换；人数留空则此项不出现在正文';
     return [
       {
         k: '受伤人数', t: 'num', set, f: K('casHurt'), cfg: K('casHurt'), empty: '',
@@ -208,12 +217,12 @@
       {
         k: '受伤同比', t: 'dirNum', set, f: K('yoyHurtN'), f2: K('yoyHurtP'),
         cfg: K('yoyHurtN'), cfg2: K('yoyHurtP'), dir: K('yoyHurtDir'),
-        unit: '人', unit2: '%', desc: yoyDesc
+        unit: '人', unit2: '%', noPct: w, desc: w ? yoyDescW : yoyDesc
       },
       {
         k: '死亡同比', t: 'dirNum', set, f: K('yoyDeadN'), f2: K('yoyDeadP'),
         cfg: K('yoyDeadN'), cfg2: K('yoyDeadP'), dir: K('yoyDeadDir'),
-        unit: '人', unit2: '%', desc: yoyDesc
+        unit: '人', unit2: '%', noPct: w, desc: w ? yoyDescW : yoyDesc
       }
     ];
   };
@@ -505,15 +514,17 @@
     yoyDeadDir: 'ui',
     yoyDeadN: 'ui',
     yoyDeadP: 'ui',
-    /* 本周那一套（1.12.0）：同一组控件、切到「每周」才显示，所以仍是界面项 */
+    /* 本周那一套（1.12.0）：同一组控件、切到「每周」才显示，所以仍是界面项。
+       幅度那两格例外（1.12.14）：周报那句不带百分比（见 phrases.js 的
+       wkCasYoy 传 pct:false），界面上不再画，键留着不清零，归 legacy。 */
     weekCasHurt: 'ui',
     weekCasDead: 'ui',
     weekYoyHurtDir: 'ui',
     weekYoyHurtN: 'ui',
-    weekYoyHurtP: 'ui',
+    weekYoyHurtP: 'legacy',
     weekYoyDeadDir: 'ui',
     weekYoyDeadN: 'ui',
-    weekYoyDeadP: 'ui',
+    weekYoyDeadP: 'legacy',
     causePick: 'ui',
     cooldownSec: 'ui',
     closeOnOutside: 'ui',
@@ -560,7 +571,12 @@
       rows().forEach(r => {
         if (!r.cfg) return;
         out.push(r.cfg);
-        if (r.t === 'dirNum') out.push(r.cfg2, r.dir);
+        /* dirNum 那行除人数之外的另两格：方向按钮恒在，幅度格只在带百分比的
+           那套（日模板）里画——周报那句不带 %（noPct），所以别把它算成界面键。 */
+        if (r.t === 'dirNum') {
+          out.push(r.dir);
+          if (!r.noPct) out.push(r.cfg2);
+        }
       });
       return out.concat(['templates', 'weekTemplates']);
     }

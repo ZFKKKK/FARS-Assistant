@@ -362,6 +362,13 @@
     const townRaw = HT.countBy(detail, townOf);
     const townSum = HT.sum(townList.map(x => x.n));
     const majorList = HT.countBy(majorAll, townOut);
+    /* 轻微那一句的区县分布（1.12.14）：正文的 nMinor 是**减出来**的
+       （成灾 − 一般及以上），而这里的列表是**数出来**的（明细里除一般及以上
+       之外的全部），两者差的就是上面那段残差。
+       差着就不给括号——句子里写「轻微火灾 8 起」、括号里加起来 7 起，
+       比不写分布更糟。所以下面带着一个 minorListOk 一起给出去。 */
+    const minorList = HT.countBy(detail.filter(x => majorAll.indexOf(x) < 0), townOut);
+    const minorListOk = HT.sum(minorList.map(x => x.n)) === nMinor;
     const coreTownList = HT.countBy(coreList, townOut);
     /* 中心城区同一套：先挑出「一般及以上」（同样排除待填报），其余全算轻微。
        这样 nCoreMajor + nCoreMinor 恒等于 nCore，与上面那句的闭合方式一致。 */
@@ -622,7 +629,7 @@
         /* townList 是**正文写法**（渝北/江北已并成两江）；townRaw 是平台原值，
            三个区域各多少起。校验拿后者核对合并没算错，人问起也答得上。 */
         townList, townRaw, townSum, coreTownList,
-        majorList, nMajor, nMinor,
+        majorList, nMajor, nMinor, minorList, minorListOk,
         /* 数出来的轻微只给校验对照（正文用的是减出来的那个），
            两者的差 = 这一版转给轻微条目的残差。 */
         nMinorCount,

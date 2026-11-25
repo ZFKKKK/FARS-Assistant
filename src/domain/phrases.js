@@ -254,6 +254,12 @@
       townLeadDesc: e.count ? `，${HT.groupDesc(e.townList, 5, shortOn)}` : '',
       causePart,
       majorDesc: wrapAll(e.majorList),
+      /* 轻微火灾的区县分布（1.12.14）：写法与上面三条同源（groupDesc：
+         同起数的一组写「各 N 起」，组间用「，」）——「轻微火灾8起（渝中、
+         两江、沙坪坝各2起，巴南、南岸各1起）」。
+         列表是**数出来**的、句首的起数是**减出来**的（成灾 − 一般及以上），
+         两者对不上时整条括号不出现（见 report.js 的 minorListOk）。 */
+      minorDesc: e.minorListOk ? wrapAll(e.minorList) : '',
       coreMajorDesc: wrapAll(e.coreMajorList),
       coreMinorDesc: wrapAll(e.coreMinorList),
 

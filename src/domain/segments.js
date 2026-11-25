@@ -231,7 +231,9 @@
         s.push(`。出动消防车${nz(y.curTruck)}辆次、消防指战员${nz(y.curPerson)}人次，与去年同比${y.dCyoyAllTxt}。`);
         s.push(`其中一般及以上等级火灾${e.nMajor}起` +
           (e.nMajor ? `（${HT.groupDesc(e.majorList, 999, c.cfg.shortTown !== false)}）` : '') +
-          `，轻微火灾${e.nMinor}起。`);
+          `，轻微火灾${e.nMinor}起` +
+          (e.nMinor && e.minorListOk
+            ? `（${HT.groupDesc(e.minorList, 999, c.cfg.shortTown !== false)}）` : '') + `。`);
         s.push(`中心城区共发生成灾火灾${e.nCore}起，与去年同比${y.coreYoyTxt}，` +
           `其中一般及以上等级火灾${e.nCoreMajor}起` +
           (e.nCoreMajor ? `（${HT.groupDesc(e.coreMajorList, 999, c.cfg.shortTown !== false)}）` : '') +

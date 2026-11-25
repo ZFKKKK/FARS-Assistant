@@ -247,7 +247,9 @@
         N('det.nMajor', '一般及以上等级', ['detD'], '起'),
         N('det.nMinor', '轻微火灾', ['detD'], '起'),
         L('det.majorList', '一般及以上分布', ['detD']),
-        B('ph.majorDesc', '一般及以上分布（含括号）', ['detD'])
+        B('ph.majorDesc', '一般及以上分布（含括号）', ['detD']),
+        L('det.minorList', '轻微火灾分布', ['detD']),
+        B('ph.minorDesc', '轻微火灾分布（含括号）', ['detD'])
       ]
     },
 

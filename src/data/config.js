@@ -173,7 +173,7 @@
            两个都仍是可选字段（{{f:yoy.truckYoyTxt}} / {{f:yoy.dCyoyTxt}}），需要就手插。 */
         '与去年同比{{f:yoy.dCyoyAllTxt|raw}}。' +
         '其中一般及以上等级火灾{{f:det.nMajor|num}}起{{f:ph.majorDesc|raw}}，' +
-        '轻微火灾{{f:det.nMinor|num}}起。' +
+        '轻微火灾{{f:det.nMinor|num}}起{{f:ph.minorDesc|raw}}。' +
         '中心城区共发生成灾火灾{{f:det.nCore|num}}起，与去年同比{{f:yoy.coreYoyTxt|raw}}，' +
         '其中一般及以上等级火灾{{f:det.nCoreMajor|num}}起{{f:ph.coreMajorDesc|raw}}，' +
         '轻微火灾{{f:det.nCoreMinor|num}}起{{f:ph.coreMinorDesc|raw}}。' +
@@ -424,6 +424,13 @@
       '人次，与去年同比{{f:yoy.dCyoyAllTxt|raw}}。');
     t = t.replace(/人次[，,]\s*与去年同比\{\{f:yoy\.truckYoyTxt(?:\|[^}]*)?\}\}/g,
       '人次，与去年同比{{f:yoy.dCyoyAllTxt|raw}}');
+    /* 「轻微火灾8起。」→「轻微火灾8起（渝中、两江、沙坪坝各2起，巴南、南岸各1起）」
+       （1.12.14 用户要求：轻微火灾也要把区县起数列清楚）。
+       老配置里存的模板是改版前那一份，只改默认值够不着它——所以这条迁移无条件跑。
+       只补**整句仍是默认原样**的那一处（`起` 后紧跟句号、且后面还没有这个变量），
+       用户把它改写过就不碰；已经是新写法时正则不再匹配，重复读也不会叠加。 */
+    t = t.replace(/(轻微火灾\{\{f:det\.nMinor(?:\|[^}]*)?\}\}起)(?!\{\{f:ph\.minorDesc)(。)/g,
+      '$1{{f:ph.minorDesc|raw}}$2');
     return t.replace(/\{\{f:([^|}]+)(?:\|([^}]*))?\}\}/g, (m, k, mode) => {
       const a = alias[k];
       if (!a) return m;
