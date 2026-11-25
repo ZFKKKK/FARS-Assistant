@@ -384,7 +384,7 @@
        但必须说出来——两个「—」摆在稿子里，使用者分不清是「当天真没处置」
        还是「接口没给」。只在正文真的写处置时才亮。 */
     if ((need.dayHf || need.dayA) && c.yoy.curTruck === null) {
-      const ts = ((c.cfg && c.cfg.templates) || []).filter(t => t && t.on !== false);
+      const ts = HT.tplsAll(c.cfg).filter(t => t && t.on !== false);
       const wantsForce = ts.some(t => /yoy\.(curTruck|curPerson)|seg:detail/.test(String(t.text || '')));
       if (wantsForce) {
         ck('yoy.cd', '出动力量已返回', false,
@@ -408,7 +408,7 @@
        只在模板真的用到这两个数时才亮。 */
     if (need.ytdA) {
       const y0 = c.yoy || {};
-      const ts0 = ((c.cfg && c.cfg.templates) || []).filter(t => t && t.on !== false);
+      const ts0 = HT.tplsAll(c.cfg).filter(t => t && t.on !== false);
       const wantsYtdForce = ts0.some(t => /ytd\.(truckTotal|personTotal)/.test(String(t.text || '')));
       if (wantsYtdForce) {
         const lack = [];

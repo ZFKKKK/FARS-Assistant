@@ -174,7 +174,7 @@
         if (r.t === 'switch') { setSw(r.f, !!cfg[r.cfg]); return; }
         /* 复选组（含「输出组合」那种平铺的 sets）：配置里是顿号分隔的串，
            逐个认；没写分隔符的（手工改过配置）也认 */
-        if (r.t === 'checks' || r.t === 'sets') {
+        if (r.t === 'checks') {
           const on = String(cfg[r.cfg] || '').split(/[、,，;；\s]+/).filter(Boolean);
           root.querySelectorAll(`[data-f="${r.f}"] input[type="checkbox"]`).forEach(b => {
             b.checked = on.indexOf(b.dataset.n) >= 0;
@@ -190,15 +190,35 @@
       paintDirRows();
       /* 伤亡那组也先给**正在用的**那一套：与模板同一个道理，出周报那几天
          进来就是本周的四个数，不必先点一下切换。 */
-      casShow(cfg.period === 'week' ? 'week' : 'day');
-      /* 两套模板各留一份在内存里，编辑器只装当前这一套。
-         为什么不是"编哪套就从 cfg 读哪套"：切过去点几下、切回来再点保存时，
-         另一套得原样交回去——每次都从 cfg 读，等于把上一次的改动扔掉。 */
-      tpDay = (cfg.templates || []).slice();
-      tpWeek = (cfg.weekTemplates || []).slice();
-      /* 打开时先给你**正在用的**那一套：出周报那几天进来就是周模板，
+      planKey = cfg.period === 'week' ? 'week' : 'day';
+      casShow(planKey);
+      /* 整份组列表留一份在内存里，编辑器只装当前这一组。
+         为什么不是"编哪组就从 cfg 读哪组"：切走点几下、切回来再点保存时，
+         另一组得原样交回去——每次都从 cfg 读，等于把上一次的改动扔掉。 */
+      groups = (cfg.groups || []).map(g => ({
+        id: g.id,
+        name: g.name,
+        period: g.period === 'week' ? 'week' : 'day',
+        tpls: (g.tpls || []).map(t => Object.assign({}, t))
+      }));
+      plans = {
+        day: { groups: ((cfg.plans && cfg.plans.day && cfg.plans.day.groups) || []).slice() },
+        week: { groups: ((cfg.plans && cfg.plans.week && cfg.plans.week.groups) || []).slice() }
+      };
+      /* 打开时先给**当前方案的第一组**：出周报那几天进来就是周套件，
          不必先点一下切换。 */
-      if (ed) tpLoad(cfg.period === 'week' ? 'week' : 'day');
+      curGid = planList()[0] || (groups[0] && groups[0].id) || '';
+      paintPlanSeg();
+      renderPlan();
+      renderGrp();
+      if (ed && curGid) {
+        const g = grpOf(curGid);
+        ed.load((g && g.tpls && g.tpls.length) ? g.tpls : [{
+          id: newTplId(), title: '第1段', on: true, text: ''
+        }]);
+      } else if (ed) {
+        ed.load([]);
+      }
       msg('');
     }
 
@@ -403,41 +423,138 @@
        再也看不到 tplOn / edit / up / down / del 这些动作了。 */
     const ed = HT.mountEditor({ box: tplsBox, pop, openPop, closePop, msg });
 
-    /* ── 两套模板：每日 / 每周（1.12.0）────────────────────────
-       编辑器一次只编一套，所以这里持有两份列表：
-         tpDay / tpWeek —— 内存里的两份；
-         tpSet           —— 现在编辑器里装的是哪一套。
-       切换、保存都只在这三个变量上动，界面上那颗分段按钮只负责改 tpSet。
-       另一套始终原样留着——切过去改两笔、切回来再保存，不该把第一套扔掉。 */
-    let tpSet = 'day';
-    let tpDay = [];
-    let tpWeek = [];
+    /* ── 三层结构：原子模板 → 片段组 → 简报方案（1.12.15）────────
+       编辑器一次只装**一个组**，所以这里持有整份组列表：
+         groups  —— 内存里的全部组（每组自带 tpls / period / name）；
+         plans   —— 日 / 周两个方案各接哪些组 id，顺序即出稿顺序；
+         planKey —— 现在编的是哪个方案（也是 cfg.period，与标题栏那颗按钮同一个键）；
+         curGid  —— 正在编辑的组。
 
-    const tpListOf = k => (k === 'week' ? tpWeek : tpDay);
+       为什么组要带周期：一个方案可以接不同周期的组（周方案 = 周套件 + 日套件），
+       取数窗口必须跟着组走，否则日套件会拿周窗口的数去填"今日"那几句。
 
-    /** 把编辑器里这一套抄回内存（不落盘） */
-    function tpStash() {
-      if (!ed) return;
-      const list = ed.value().map(t => ({
-        id: t.id, title: t.title, on: t.on, text: String(t.text || '')
-      }));
-      if (tpSet === 'week') tpWeek = list; else tpDay = list;
+       为什么不是"每个组各存一份编辑器状态"：编辑态（编第几段）归编辑器，
+       这里只在切组时把当前组收回去（grpStash）。切走再切回来，组内顺序原样。 */
+    const planBox = root.querySelector('[data-f="plan"]');
+    const grpBox = root.querySelector('[data-f="grp"]');
+
+    let planKey = 'day';
+    let groups = [];
+    let plans = { day: { groups: [] }, week: { groups: [] } };
+    let curGid = '';
+
+    const grpOf = id => groups.filter(g => g.id === id)[0] || null;
+    const planList = () => ((plans[planKey] && plans[planKey].groups) || []);
+    const pTxt = p => (p === 'week' ? '周' : '日');
+    const segN = g => ((g && g.tpls) || []).filter(t => t.on !== false).length;
+
+    function newTplId() {
+      return 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    }
+    function newGid() {
+      return 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4);
     }
 
-    /** 分段按钮的高亮跟着 tpSet 走 */
-    function tpPaintSeg() {
-      root.querySelectorAll('[data-act="tplSet"]').forEach(b => {
-        b.classList.toggle('on', b.getAttribute('data-set') === tpSet);
+    /** 把编辑器里这一组抄回内存（不落盘） */
+    function grpStash() {
+      if (!ed || !curGid) return;
+      const g = grpOf(curGid);
+      if (!g) return;
+      g.tpls = ed.value().map(t => ({
+        id: t.id, title: t.title, on: t.on, text: String(t.text || '')
+      }));
+    }
+
+    /** 方案按钮的高亮跟着 planKey 走 */
+    function paintPlanSeg() {
+      root.querySelectorAll('[data-act="planSet"]').forEach(b => {
+        b.classList.toggle('on', b.getAttribute('data-plan') === planKey);
       });
     }
 
-    /** 换成另一套：先把现在这套收回去，再装新的 */
-    function tpLoad(k) {
-      tpSet = k === 'week' ? 'week' : 'day';
-      const list = tpListOf(tpSet);
-      ed.load(list && list.length ? list : (tpSet === 'week'
-        ? HT.DEFAULT_WEEK_TEMPLATES : HT.DEFAULT_TEMPLATES));
-      tpPaintSeg();
+    /** 方案列表：接进来的组按序排（序号就是出稿顺序），没接的在下面等着加入。 */
+    function renderPlan() {
+      if (!planBox) return;
+      const ids = planList();
+      const total = ids.reduce((n, id) => n + segN(grpOf(id)), 0);
+      const rows = ids.map((id, i) => {
+        const g = grpOf(id);
+        if (!g) return '';
+        return '<li class="st-pitem' + (id === curGid ? ' is-cur' : '') + '" data-gid="' + esc(id) + '">' +
+          '<button class="st-pick" type="button" data-act="grpPick" data-gid="' + esc(id) + '">' +
+          '<span class="st-pn">' + (i + 1) + '</span>' +
+          '<span class="st-pname">' + esc(g.name) + '</span>' +
+          '<span class="st-pmeta">' + pTxt(g.period) + ' · ' + segN(g) + ' 段</span>' +
+          '</button>' +
+          '<span class="st-pacts">' +
+          '<button class="st-pb" type="button" data-act="planUp" data-gid="' + esc(id) + '"' +
+          (i === 0 ? ' disabled' : '') + ' aria-label="上移">↑</button>' +
+          '<button class="st-pb" type="button" data-act="planDown" data-gid="' + esc(id) + '"' +
+          (i === ids.length - 1 ? ' disabled' : '') + ' aria-label="下移">↓</button>' +
+          /* 至少留一组：一个组都不接的方案会被归一化回落到默认组，
+             界面上"移空了"、保存后又冒出默认组，人只会以为没保存上。 */
+          '<button class="st-pb" type="button" data-act="planOut" data-gid="' + esc(id) + '"' +
+          (ids.length <= 1 ? ' disabled' : '') + '>移出</button>' +
+          '</span></li>';
+      }).join('');
+      const rest = groups.filter(g => ids.indexOf(g.id) < 0);
+      const add = rest.length
+        ? '<div class="st-plan-add"><span class="st-k">未加入本方案</span>' +
+          rest.map(g => '<button class="st-pin" type="button" data-act="planIn" data-gid="' + esc(g.id) + '">' +
+            '＋ ' + esc(g.name) + '<i>· ' + pTxt(g.period) + ' · ' + segN(g) + ' 段</i></button>').join('') +
+          '</div>'
+        : '';
+      planBox.innerHTML =
+        '<div class="st-plan-hd"><span class="st-k">本方案依次拼接</span>' +
+        '<span class="st-pmeta">' + ids.length + ' 组 · ' + total + ' 段</span></div>' +
+        '<ol class="st-plist">' + rows + '</ol>' + add;
+    }
+
+    /** 当前组标题行：组名（点一下改名）、这一组的周期、段数、删除。 */
+    function renderGrp() {
+      if (!grpBox) return;
+      const g = grpOf(curGid);
+      if (!g) { grpBox.innerHTML = ''; return; }
+      grpBox.innerHTML =
+        '<div class="st-grpbar" data-gid="' + esc(g.id) + '">' +
+        '<button class="st-gname" type="button" data-act="grpRename" data-gid="' + esc(g.id) + '"' +
+        ' title="点一下改名">' + esc(g.name) + '</button>' +
+        '<span class="ht-seg st-gseg" role="group" aria-label="这一组按哪个周期取数">' +
+        '<button type="button" data-act="grpCycle" data-gid="' + esc(g.id) + '" data-cycle="day"' +
+        (g.period === 'week' ? '' : ' class="on"') + '>日</button>' +
+        '<button type="button" data-act="grpCycle" data-gid="' + esc(g.id) + '" data-cycle="week"' +
+        (g.period === 'week' ? ' class="on"' : '') + '>周</button>' +
+        '</span>' +
+        '<span class="st-pmeta">' + (g.tpls || []).length + ' 段</span>' +
+        '<button class="st-gdel" type="button" data-act="grpDel" data-gid="' + esc(g.id) + '">删除组</button>' +
+        '</div>';
+    }
+
+    /** 换一组编：先把当前组收回去，再装新的 */
+    function loadGrp(id) {
+      const g = grpOf(id);
+      if (!g || !ed) return;
+      if (curGid && curGid !== id) grpStash();
+      curGid = id;
+      ed.load((g.tpls && g.tpls.length) ? g.tpls : [{
+        id: newTplId(), title: '第1段', on: true, text: ''
+      }]);
+      renderPlan();
+      renderGrp();
+    }
+
+    /** 一个方案换成另一个：切的是"接哪几个组"，不是换一份模板 */
+    function setPlan(p) {
+      const k = p === 'week' ? 'week' : 'day';
+      if (k === planKey) return;
+      grpStash();
+      planKey = k;
+      paintPlanSeg();
+      casShow(k);
+      renderPlan();
+      /* 新方案里如果当前组不在，就切到它的第一个组——
+         不然上面列表亮着 A、下面编辑区还停在 B，两处说的是两件事。 */
+      if (planList().indexOf(curGid) < 0) loadGrp(planList()[0] || '');
     }
 
 
@@ -461,7 +578,7 @@
         /* 复选组：按界面上的勾选结果拼回顿号串。全不勾就是空串——
            语义是"一个都不点名"，正文只写一句「其余正在调查中」，
            不做"空就回退全部"的隐藏兜底（那会让取消勾选毫无效果）。 */
-        if (r.t === 'checks' || r.t === 'sets') {
+        if (r.t === 'checks') {
           const box = q(`[data-f="${r.f}"]`);
           const on = box
             ? Array.prototype.slice.call(box.querySelectorAll('input[type="checkbox"]'))
@@ -495,29 +612,45 @@
         ov[r.cfg2] = p ? String(p.value).trim() : (cfg[r.cfg2] == null ? '' : cfg[r.cfg2]);
         ov[r.dir] = readDir(r.dir);
       });
-      /* 编辑器里这套先收进内存，再把两份一起交出去：
-         当前这套要过 prune / tooLong（它可能刚被改过），另一套原样带着。 */
-      tpStash();
+      /* 编辑器里这一组先收进内存，再把整份结构交出去：
+         当前这一组要过 prune / tooLong（它可能刚被改过），其余组原样带着。 */
+      grpStash();
       const c = Object.assign({}, cfg, ov, {
         coreTowns: coreSel.join('、'),
+        /* 方案：标题栏那颗日 / 周与这里的分段按钮切的是同一个键 */
+        period: planKey,
         /* 不截断（见 editor.js 里 flush 的注释）：超长的段落由下面的 tooLong 拦下来，
            让用户自己删，而不是替他剪一刀然后假装保存成功。 */
-        templates: tpDay.map(t => ({ id: t.id, title: t.title, on: t.on, text: String(t.text || '') })),
-        weekTemplates: tpWeek.map(t => ({ id: t.id, title: t.title, on: t.on, text: String(t.text || '') }))
+        groups: groups.map(g => ({
+          id: g.id,
+          name: g.name,
+          period: g.period,
+          tpls: g.tpls.map(t => ({ id: t.id, title: t.title, on: t.on, text: String(t.text || '') }))
+        })),
+        plans: {
+          day: { groups: plans.day.groups.slice() },
+          week: { groups: plans.week.groups.slice() }
+        }
       });
+      /* templates / weekTemplates 是派生视图（normalizeCfg 从第一个日 / 周组抄出来）。
+         留着它们，等于把"旧的那一份正文"也交上去；删掉，由 groups 重新派生。 */
+      delete c.templates;
+      delete c.weekTemplates;
       /* 失效占位符在 domain 层清（那里才知道字段目录）。
          记下"哪一段掉了哪几个"，只报总数等于让人自己去找半句话。
-         两套都要清：另一套可能是从老配置一路带过来的，里面的占位符
+         所有组都要清：另一组可能是从老配置一路带过来的，里面的占位符
          早就撤了，攒着不清迟早某天装进正文。 */
       const drops = [];
-      [c.templates, c.weekTemplates].forEach(list => {
-        list.forEach((t, i) => {
+      c.groups.forEach(g => {
+        g.tpls.forEach((t, i) => {
           const r = HT.prune(t.text);
           t.text = r.text;
           if (r.dropped) drops.push({ title: t.title || ('第' + (i + 1) + '段'), n: r.dropped, gone: r.gone });
         });
       });
-      const tooLong = c.templates.concat(c.weekTemplates)
+      const allTpls = [];
+      c.groups.forEach(g => g.tpls.forEach(t => allTpls.push(t)));
+      const tooLong = allTpls
         .map(t => ({ n: t.text.length, title: t.title || '未命名段落' }))
         .filter(x => x.n > HT.TPL_MAX);
       return { cfg: HT.normalizeCfg(c), drops, tooLong };
@@ -733,24 +866,133 @@
         return;
       }
       if (act === 'coreDone') { closePop(); paintCore(); return; }
-      /* 模板的增删改序全在编辑器里（它持有那份列表），这里只转一手。
+
+      /* ── 简报方案：切方案、调组序、移出 / 加入（1.12.15）──────
+         这些都是"这一份方案接哪几个组"，改的是 plans，不动任何组的内容。 */
+      if (act === 'planSet') { setPlan(b.getAttribute('data-plan')); return; }
+
+      if (act === 'planUp' || act === 'planDown' || act === 'planOut' || act === 'planIn') {
+        const id = b.getAttribute('data-gid');
+        const list = planList();
+        const i = list.indexOf(id);
+        if (act === 'planIn') {
+          if (i < 0) list.push(id);
+        } else if (act === 'planOut') {
+          /* 至少留一组：空方案会被归一化回落成默认组，界面上"移空了"、
+             保存后又冒出默认组，人只会以为没保存上。 */
+          if (i >= 0 && list.length > 1) {
+            list.splice(i, 1);
+            if (curGid === id) loadGrp(list[0]);
+          }
+        } else if (i >= 0) {
+          const j = act === 'planUp' ? i - 1 : i + 1;
+          if (j >= 0 && j < list.length) {
+            list[i] = list[j];
+            list[j] = id;
+          }
+        }
+        renderPlan();
+        return;
+      }
+
+      if (act === 'grpPick') { loadGrp(b.getAttribute('data-gid')); return; }
+
+      /* 新建一个片段组：一段空白、周期跟当前方案，直接接在本方案末尾并选中它。
+         为什么一开始就加到方案里：新建一个组却看不见它在稿子里的位置，
+         下一步还得自己去下面找它、点加入——多做一步，还会以为没建上。 */
+      if (act === 'grpAdd') {
+        if (groups.length >= HT.MAX_GROUPS) { msg('最多 ' + HT.MAX_GROUPS + ' 个片段组'); return; }
+        grpStash();
+        const id = newGid();
+        const g = {
+          id,
+          name: '新套件' + (groups.length + 1),
+          period: planKey,
+          tpls: [{ id: newTplId(), title: '第1段', on: true, text: '' }]
+        };
+        groups.push(g);
+        planList().push(id);
+        loadGrp(id);
+        msg('已新建片段组，记得保存');
+        return;
+      }
+
+      /* 删掉一个组：从组列表与两个方案里一起摘掉。
+         删到一组不剩时归一化会补回出厂两组——但这属于"把结构删空了"，
+         所以先问一句。 */
+      if (act === 'grpDel') {
+        const id = b.getAttribute('data-gid');
+        const g = grpOf(id);
+        if (!g) return;
+        if (!confirm('删除片段组「' + g.name + '」？组里的 ' + (g.tpls || []).length +
+          ' 段模板一起删除，若它接在某个方案里也会一并移出。改完仍要点保存。')) return;
+        groups = groups.filter(x => x.id !== id);
+        ['day', 'week'].forEach(k => {
+          plans[k].groups = plans[k].groups.filter(x => x !== id);
+        });
+        if (curGid === id) {
+          curGid = '';
+          loadGrp(planList()[0] || (groups[0] && groups[0].id) || '');
+          if (!curGid) { renderPlan(); renderGrp(); }
+        } else {
+          renderPlan();
+        }
+        msg('已删除片段组，记得保存');
+        return;
+      }
+
+      /* 组长按哪个周期取数。这一颗不是"写法"、是**取数窗口**：
+         日组按 24 小时算，周组按本周算。改它等于换这一组所有句子的数。 */
+      if (act === 'grpCycle') {
+        const id = b.getAttribute('data-gid');
+        const g = grpOf(id);
+        const to = b.getAttribute('data-cycle') === 'week' ? 'week' : 'day';
+        if (!g || g.period === to) return;
+        g.period = to;
+        renderGrp();
+        renderPlan();
+        msg('这一组改按' + pTxt(to) + '窗口取数，记得保存');
+        return;
+      }
+
+      /* 行内改名：点组名变输入框，回车 / 失焦提交，Esc 取消。
+         不用 prompt：那是浏览器原生小窗，在这套界面里像另一个程序弹出来的。 */
+      if (act === 'grpRename') {
+        const id = b.getAttribute('data-gid');
+        const g = grpOf(id);
+        if (!g || !grpBox) return;
+        const inp = document.createElement('input');
+        inp.className = 'st-gname-in';
+        inp.value = g.name;
+        inp.maxLength = 12;
+        inp.setAttribute('aria-label', '片段组名称');
+        b.replaceWith(inp);
+        inp.focus();
+        inp.select();
+        let closed = false;
+        const commit = ok => {
+          if (closed) return;
+          closed = true;
+          if (ok) {
+            const v = HT.normGroupName(inp.value);
+            if (v) g.name = v;
+          }
+          renderGrp();
+          renderPlan();
+        };
+        inp.addEventListener('blur', () => commit(true));
+        inp.addEventListener('keydown', e => {
+          if (e.key === 'Enter') { e.preventDefault(); inp.blur(); }
+          else if (e.key === 'Escape') { e.preventDefault(); closed = true; renderGrp(); }
+        });
+        return;
+      }
+
+      /* 模板的增删改序全在编辑器里（它持有当前组的列表），这里只转一手。
          恢复出厂要问一句"其它设置不受影响"——那句话属于设置页的措辞，
          编辑器不负责弹框。 */
       if (act === 'tplAdd') { ed.add(); return; }
-      /* 切编另一套模板。先把当前这套收进内存，否则刚改的字会跟着编辑器一起被换掉。 */
-      if (act === 'tplSet') {
-        const k = b.getAttribute('data-set') === 'week' ? 'week' : 'day';
-        if (k === tpSet) return;
-        tpStash();
-        tpLoad(k);
-        /* （1.12.13）一次切换管三样：段落卡片、输出组合、伤亡数字。
-           它们本来就是"这一套"的三个面——分开切，就会出现"上面在编周报、
-           下面填的还是日报的数"，而界面上没有任何一处提示这件事。 */
-        casShow(k);
-        return;
-      }
       /* 切「伤亡」填哪一套。两套行都在 DOM 里，这里只换可见的那一套，
-         面板那段 §「两套模板」的内存副本逻辑在这儿用不上——
          切走的那套值仍在自己的输入框里，保存时一并收走。 */
       if (act === 'casSet') {
         const k = b.getAttribute('data-set') === 'week' ? 'week' : 'day';
@@ -764,12 +1006,18 @@
          而不是连框选区域、字号、屏蔽规则一起重设。
          只重置**正在编的这一套**——想把周报也恢复出厂，切过去再点一次即可。 */
       if (act === 'tplReset') {
-        const week = tpSet === 'week';
-        if (!confirm(week
-          ? '把每周两段模板恢复成出厂内容？每日那套与其它设置都不受影响，改完仍要点保存。'
-          : '把每日四段模板恢复成出厂内容？每周那套与其它设置都不受影响，改完仍要点保存。')) return;
+        const g = grpOf(curGid);
+        if (!g) return;
+        const week = g.period === 'week';
+        if (!confirm('把片段组「' + g.name + '」的模板恢复成出厂内容？' +
+          '其它片段组、方案顺序与其它设置都不受影响，改完仍要点保存。')) return;
         ed.resetTo(week ? HT.DEFAULT_WEEK_TEMPLATES : HT.DEFAULT_TEMPLATES);
-        msg('模板已恢复，记得保存');
+        /* 名字也一起复位：出厂组叫「周基础套件」，改了名却留着旧名，
+           下次从方案列表里就认不出这是刚恢复过的那一组。 */
+        g.name = week ? '周基础套件' : '日基础套件';
+        msg('片段组已恢复，记得保存');
+        renderGrp();
+        renderPlan();
         return;
       }
       if (act === 'updCheck' || act === 'updRetry') { updCheck(); return; }

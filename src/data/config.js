@@ -113,6 +113,9 @@
   const NSEG = 4;
   /** 模板上限：面板标题用 ①–⑥，再多就没有编号可用了 */
   const MAX_TPL = 6;
+  /** 片段组上限（1.12.15）：方案列表一屏放得下、也拦住"一组一段"的误用。
+   *  组是用来固化"哪几段永远在一起"的，多于这个数就该先合并。 */
+  const MAX_GROUPS = 8;
   /** 自动成文库的四个键，见 domain/segments.js */
   const AUTO_KEYS = ['brief', 'day', 'detail', 'ytd'];
 
@@ -224,7 +227,43 @@
     }
   ];
 
+  /* ── 片段组与简报方案（1.12.15）────────────────────────────
+     出稿结构从"日模板 / 周模板两套"升级成三层：
+
+       原子模板  单段文字（{id, title, on, text}）——编辑器里那张卡片
+       片段组    若干原子模板的固定打包；可命名、可调组内顺序；组自带周期
+       简报方案  周期（日 / 周）+ 按序引用若干个片段组
+
+     为什么要有"组"这一层：把模板全摊成一张平铺清单时，"周报也要报当日"
+     只能靠勾选拼出来，而实际工作是**几个固定套件**——日基础套件、周基础套件，
+     偶尔加一个专项套件——每期只决定把哪几个套件接起来。
+     组把"哪些段永远在一起"固化下来，方案只回答"这一期接哪几个、谁在前"。
+
+     为什么不把周期只放在方案上：一个方案可以引用不同周期的组
+     （周方案 = 周套件 + 日套件）。取数窗口必须跟着**组**走，否则日套件
+     会拿周窗口的数去填"今日"那几句。方案的周期只决定主窗口与校验口径
+     （见 report.js 的 run）。 */
+  const DEFAULT_GROUPS = [
+    {
+      id: 'g-day', name: '日基础套件', period: 'day',
+      tpls: DEFAULT_TEMPLATES
+    },
+    {
+      id: 'g-week', name: '周基础套件', period: 'week',
+      tpls: DEFAULT_WEEK_TEMPLATES
+    }
+  ];
+
+  /* 方案不单独命名：日 / 周本身就是名字，多一个名字只多一处要同步。
+     week 默认接两个组、周套件在前——周报那两天（周日与周一）
+     既要报本周、也要报当日，这是原来的手工流程。 */
+  const DEFAULT_PLANS = {
+    day: { groups: ['g-day'] },
+    week: { groups: ['g-week', 'g-day'] }
+  };
+
   /**
+   * 段落标题的旧名 → 新名（「每日王总数据」→「每日主官数据」）。
    *
    * 标题存在每个人的 storage 里，改了默认值只影响新装的机器；老机器读回来的
    * 还是旧标题。只认**精确旧名**：用户自己把这一段改叫别的，一律不动——
@@ -240,20 +279,17 @@
     /* 手填的基准时间，'YYYY-MM-DDTHH:MM:SS' 本地时间；空串 = 自动。
        它是取数的右端：当日窗口 = 它往前推 24 小时，YTD 与同比也都以它为准。 */
     baseAt: '',
-    templates: DEFAULT_TEMPLATES,        // 段落模板（标题 + 块）
+    /* 片段组与简报方案（1.12.15）：模板的唯一真源。
+       出稿结构 = 方案按序接起若干组，每组再展开成若干原子模板。
+       templates / weekTemplates 不再单独存：它们是 normalizeCfg 派生的视图
+       （第一个日组 / 周组的 tpls），只为导出兼容与旧调用方保留。 */
+    groups: DEFAULT_GROUPS,
+    plans: DEFAULT_PLANS,
     /* 面板上的统计周期：day = 每日（滚动 24 小时），week = 每周（周一 0 时至条件时间）。
-       记在配置里是为了下次打开还停在原来的周期——出周报那两天不必每次再切一次。 */
+       记在配置里是为了下次打开还停在原来的周期——出周报那两天不必每次再切一次。
+       标题栏那颗日 / 周按钮切的就是**简报方案**（plans 里的哪一个），
+       不是单独的一份模板。 */
     period: 'day',
-    /* 周报那两段的正文。与 templates 同一套占位符、同一个编辑器，
-       只是默认内容不同（本周 + 本年）。 */
-    weekTemplates: DEFAULT_WEEK_TEMPLATES,
-    /* 输出组合（1.12.13）：日 / 周两种模式下，每期出稿包含哪几套模板。
-       day  = 日模板（templates），week = 周模板（weekTemplates），顿号分隔。
-       默认：日模式只出日模板；周模式**周模板 + 日模板**——周报那两天
-       （周日与周一）既要报本周，也要报当日，这是原来的手工流程。
-       顺序即出稿顺序：写 'week、day' 就先周后日。 */
-    daySets: 'day',
-    weekSets: 'week、day',
     shortTown: true,                     // 区域用简称
     /* 渝北、江北并入两江：系统里三个区域是分开的（取数、统计都不动），
        只是正文输出时合成「两江」一处，起数相加。
@@ -490,29 +526,132 @@
     return a;
   }
 
-  /** 套名白名单。只认这两套：多一个名字，run 里就多一条取不到数的分支。 */
-  const SET_NAMES = ['day', 'week'];
+  /* ── 片段组 / 简报方案：归约与解析（1.12.15）────────────────
+     组 id 只认这套字符：它要进段落的 key（'g-day/t1'）与方案数组，
+     带空格、顿号、斜杠会让"这是哪个组"说不清，也会把 key 拆坏。 */
+  const GID_OK = /^[A-Za-z0-9_-]{1,24}$/;
 
-  /** 输出组合归一化：只留白名单里的套名、去重、保序（顺序即出稿顺序）。
-   *  空串 / 全是非法值 → 回落到默认那一套，而不是"一套都不出"：
-   *  出空稿比出默认稿更难查——界面上什么也没有，人只会看到一片空白。 */
-  const normSets = (v, dflt) => {
-    const list = (Array.isArray(v) ? v : String(v == null ? '' : v).split(/[、,，;；\s]+/))
-      .map(x => String(x).trim()).filter(x => SET_NAMES.indexOf(x) >= 0);
-    const out = [];
-    list.forEach(x => { if (out.indexOf(x) < 0) out.push(x); });
-    return out.length ? out.join('、') : dflt;
+  /** 组名：压掉连续空白、截 12 字（设置页那一行放不下更多），空则给个中性名 */
+  const normGroupName = v => {
+    const s = String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, 12);
+    return s || '未命名套件';
   };
 
-  /** 这一轮要出哪几套（给 run 用）。period 是面板当前周期。 */
-  const setsOf = (cfg, period) => {
-    const p = period === 'week' ? 'week' : 'day';
-    const raw = cfg ? cfg[p === 'week' ? 'weekSets' : 'daySets'] : '';
-    const list = String(raw == null ? '' : raw).split(/[、,，;；\s]+/)
-      .filter(x => SET_NAMES.indexOf(x) >= 0);
+  /** 一个组：周期只认 day / week，正文交回 normTemplates——
+   *  占位符迁移、标题别名、开关兜底都在那里，这里只补组自己的两件事。 */
+  const normGroup = (g, i, up) => {
+    const period = g && g.period === 'week' ? 'week' : 'day';
+    const id = g && GID_OK.test(String(g.id || '')) ? String(g.id) : ('g-' + (i + 1));
+    return {
+      id,
+      name: normGroupName(g && g.name),
+      period,
+      tpls: normTemplates(g && g.tpls, null, !!(up && period === 'day'),
+        period === 'week' ? DEFAULT_WEEK_TEMPLATES : DEFAULT_TEMPLATES)
+    };
+  };
+
+  /** 组列表：丢掉认不出的项、撞 id 的加后缀；一组都没有则回落到出厂两组。
+   *  为什么允许"一组都没有"走到回落：那是配置被写坏（或从更早的形态导入），
+   *  这时给回出厂结构，比让面板拿一个空数组去取数更容易查。 */
+  const normGroups = (raw, up) => {
+    const list = Array.isArray(raw) ? raw : [];
     const out = [];
-    list.forEach(x => { if (out.indexOf(x) < 0) out.push(x); });
-    return out.length ? out : [p];
+    const seen = {};
+    list.forEach((g, i) => {
+      if (!g || typeof g !== 'object') return;
+      const one = normGroup(g, i, up);
+      let id = one.id;
+      let k = 2;
+      while (seen[id]) id = one.id + '-' + (k++);
+      one.id = id;
+      seen[id] = 1;
+      out.push(one);
+    });
+    if (!out.length) {
+      return DEFAULT_GROUPS.map(g => ({
+        id: g.id, name: g.name, period: g.period,
+        tpls: g.tpls.map(t => Object.assign({}, t))
+      }));
+    }
+    return out;
+  };
+
+  /** 方案：只留"这一份组列表里真的存在"的 id，去重保序（顺序即出稿顺序）。
+   *  一个组都没接 → 回落到这个周期自己的组。理由与旧「输出组合」一致：
+   *  出空稿比出默认稿更难查——界面上什么都没有时，人只会看到一片空白。 */
+  const normPlans = (raw, groups) => {
+    const ids = {};
+    groups.forEach(g => { ids[g.id] = 1; });
+    const one = (p, dflt) => {
+      const list = (p && Array.isArray(p.groups) ? p.groups : [])
+        .map(x => String(x == null ? '' : x).trim())
+        .filter(x => ids[x]);
+      const out = [];
+      list.forEach(x => { if (out.indexOf(x) < 0) out.push(x); });
+      if (out.length) return { groups: out };
+      const own = groups.filter(g => g.period === dflt)[0] || groups[0];
+      return { groups: own ? [own.id] : [] };
+    };
+    return { day: one(raw && raw.day, 'day'), week: one(raw && raw.week, 'week') };
+  };
+
+  /** 旧版（1.12.13）的「输出组合」（'week、day'）→ 方案里的组 id 列表。
+   *  只认那两个旧套名：别的写法是手改出来的，一律当没写。 */
+  const legacyPlans = c => {
+    if (!c || (c.daySets == null && c.weekSets == null)) return null;
+    const conv = v => {
+      const out = [];
+      String(v == null ? '' : v).split(/[、,，;；\s]+/).forEach(x => {
+        const id = x === 'week' ? 'g-week' : x === 'day' ? 'g-day' : '';
+        if (id && out.indexOf(id) < 0) out.push(id);
+      });
+      return { groups: out };
+    };
+    return { day: conv(c.daySets), week: conv(c.weekSets) };
+  };
+
+  /** 这一期按方案接哪几个组（有序）。period 是面板当前周期。
+   *  这是 run 的入口：**组**决定取数窗口，方案只决定接哪些、谁在前。
+   *
+   *  名字里带 plan 而不是叫 groupsOf：render.js 已经有一个 `HT.groupsOf`
+   *  （字段目录的分组，参数是分类名）。同名的话后加载的那份会把这份覆盖掉，
+   *  表现是"方案解析永远返回空组"——查询时报一句不相干的 'checks' 不是函数，
+   *  而两个文件单独看都对。 */
+  const planGroups = (cfg, period) => {
+    const p = period === 'week' ? 'week' : 'day';
+    const gs = (cfg && Array.isArray(cfg.groups) && cfg.groups.length) ? cfg.groups : DEFAULT_GROUPS;
+    const plan = (cfg && cfg.plans && cfg.plans[p]) || DEFAULT_PLANS[p];
+    const out = [];
+    ((plan && plan.groups) || []).forEach(id => {
+      const g = gs.filter(x => x.id === id)[0];
+      if (g && out.indexOf(g) < 0) out.push(g);
+    });
+    if (!out.length) {
+      const own = gs.filter(g => g.period === p)[0] || gs[0];
+      if (own) out.push(own);
+    }
+    return out;
+  };
+
+  /** 所有组的所有原子模板（扁平）。
+   *  校验类判断要问的是"正文到底用不用这个字段"——问的是整份配置里
+   *  所有可能进正文的段，不是某一份方案当前接的那几组。 */
+  const tplsAll = cfg => {
+    const gs = (cfg && Array.isArray(cfg.groups) && cfg.groups.length) ? cfg.groups : DEFAULT_GROUPS;
+    const out = [];
+    gs.forEach(g => (g.tpls || []).forEach(t => { if (t) out.push(t); }));
+    return out;
+  };
+
+  /** 这一期各组的周期，去重（导出文件名与校验口径用它）。 */
+  const setsOf = (cfg, period) => {
+    const out = [];
+    planGroups(cfg, period).forEach(g => {
+      const p = g.period === 'week' ? 'week' : 'day';
+      if (out.indexOf(p) < 0) out.push(p);
+    });
+    return out;
   };
 
   /** 任意来源的配置对象 → 合法配置（不抛错，坏值静默回落默认） */
@@ -522,13 +661,42 @@
        拿 cfg.tplVer 去比永远相等，迁移会静默不执行。 */
     const tplUpgrade = !(c && c.tplVer === DEFAULT_CFG.tplVer);
     const cfg = Object.assign({}, DEFAULT_CFG, c || {});
-    cfg.templates = normTemplates(cfg.templates, cfg.segments, tplUpgrade);
-    /* 周报那两段：不参与 0.8 的勾选迁移，也不做整段成文的改写——
-       它是（1.12.0）才有的，读到的要么是这一版写的，要么是空的。 */
-    cfg.weekTemplates = normTemplates(cfg.weekTemplates, null, false, DEFAULT_WEEK_TEMPLATES);
+
+    /* ── 片段组 / 方案（1.12.15）─────────────────────────────
+       · 已经有 groups 的（这一版及以后存的）：直接归一化；
+       · 老配置：templates / weekTemplates 收成日、周两个组；
+         旧版（1.12.13）的 daySets / weekSets 翻成方案里的组 id 列表。
+       迁移只做一次：归一化之后 cfg.groups 一定有值，下次读回来走上面那条。 */
+    if (c && Array.isArray(c.groups) && c.groups.length) {
+      cfg.groups = normGroups(c.groups, tplUpgrade);
+      cfg.plans = normPlans(c.plans, cfg.groups);
+    } else {
+      /* c 可能整个为空（新装第一次读、恢复默认时传空对象）：
+         缺了 templates 就交给 normTemplates 回落到出厂那几段。 */
+      const dayT = normTemplates(c && c.templates, c && c.segments, tplUpgrade);
+      /* 周报那几段：不参与 0.8 的勾选迁移，也不做整段成文的改写——
+         它是（1.12.0）才有的，读到的要么是这一版写的，要么是空的。 */
+      const weekT = normTemplates(c && c.weekTemplates, null, false, DEFAULT_WEEK_TEMPLATES);
+      const gs = [
+        { id: 'g-day', name: '日基础套件', period: 'day', tpls: dayT },
+        { id: 'g-week', name: '周基础套件', period: 'week', tpls: weekT }
+      ];
+      cfg.groups = gs;
+      /* 没有旧「输出组合」可翻（新装 / 从没存过这两键）→ 用出厂方案：
+         周接「周 + 日」两个组。直接给 normPlans(null) 会让周方案只剩周组，
+         周报就少一份当日稿——这正是旧默认值要表达的东西。 */
+      cfg.plans = normPlans(legacyPlans(c) || DEFAULT_PLANS, gs);
+    }
+    /* 派生视图：导出、编辑器默认值、segments 兜底仍在读这两个键。
+       它们与组里的 tpls 是**同一个数组**——改内容请改组，不要单独改这里。 */
+    const gDay = cfg.groups.filter(g => g.period === 'day')[0];
+    const gWeek = cfg.groups.filter(g => g.period === 'week')[0];
+    cfg.templates = gDay ? gDay.tpls : [];
+    cfg.weekTemplates = gWeek ? gWeek.tpls : [];
+    /* 老键删掉：留着会被下次 saveCfg 原样写回去，然后某天又被读出来用一遍 */
+    delete cfg.daySets;
+    delete cfg.weekSets;
     cfg.period = cfg.period === 'week' ? 'week' : 'day';
-    cfg.daySets = normSets(cfg.daySets, DEFAULT_CFG.daySets);
-    cfg.weekSets = normSets(cfg.weekSets, DEFAULT_CFG.weekSets);
     cfg.tplVer = DEFAULT_CFG.tplVer;
     delete cfg.segments;
     cfg.anchor = normAnchor(cfg.anchor);
@@ -756,7 +924,7 @@
      只是不再对外提供切换入口——少一层"换人之后旧稿怎么办"的时序问题。 */
 
   /**
-   * 只把段落模板恢复成出厂四段，其它配置一律不动。
+   * 只把片段组与简报方案恢复成出厂（日基础套件 + 周基础套件），其它配置一律不动。
    *
    * 为什么不提供"全部恢复默认"：模板改坏是最常见的误操作，而框选区域、
    * 屏蔽规则、字号这些是长期攒出来的，一起清掉等于让人重配一遍——
@@ -764,7 +932,18 @@
    */
   function resetTemplates() {
     return loadCfg().then(cfg => {
-      cfg.templates = DEFAULT_TEMPLATES.map(t => Object.assign({}, t));
+      cfg.groups = DEFAULT_GROUPS.map(g => ({
+        id: g.id, name: g.name, period: g.period,
+        tpls: g.tpls.map(t => Object.assign({}, t))
+      }));
+      cfg.plans = {
+        day: { groups: DEFAULT_PLANS.day.groups.slice() },
+        week: { groups: DEFAULT_PLANS.week.groups.slice() }
+      };
+      /* templates / weekTemplates 是派生视图；删掉它们，免得半新半旧的两份
+         被 saveCfg 一起收进去。归一化会从 groups 重新派生。 */
+      delete cfg.templates;
+      delete cfg.weekTemplates;
       cfg.tplVer = DEFAULT_CFG.tplVer;
       return saveCfg(cfg).then(() => normalizeCfg(cfg));
     });
@@ -841,10 +1020,11 @@
   }
 
   Object.assign(HT, {
-    META, NSEG, MAX_TPL, AUTO_KEYS, DEFAULT_TEMPLATES, DEFAULT_WEEK_TEMPLATES, DEFAULT_CFG, DEFAULT_PROFILE,
+    META, NSEG, MAX_TPL, MAX_GROUPS, AUTO_KEYS, DEFAULT_TEMPLATES, DEFAULT_WEEK_TEMPLATES,
+    DEFAULT_GROUPS, DEFAULT_PLANS, DEFAULT_CFG, DEFAULT_PROFILE,
     CAS_FIRE_YOY_TEXT,
     normAnchor, normBaseAt, normalizeCfg, normalizeSegments, normTemplates, blocksToText, exportColsOf,
-    normSets, setsOf,
+    normGroupName, normGroups, normPlans, planGroups, tplsAll, setsOf,
     loadCfg, saveCfg,
     resetTemplates, exportCfg, importCfg, storageInfo
   });

@@ -668,21 +668,27 @@
    * 这里只管一套，排队与合并交给下面的 run——单套时那条路与拆之前逐字相同。
    *
    * @param {object} opts  run 的入参（now / onProgress / …）
-   * @param {string} set   'day' | 'week'：这一套是谁
+   * @param {object} group 这一组是谁：{id, name, period, tpls}（片段组）
    * @param {object} base  normalize 过的配置（period 已由 run 定成主周期）
    */
-  async function runOne(opts, set, base) {
+  async function runOne(opts, group, base) {
     const o = opts || {};
     const now = o.now || new Date();
-    const period = set === 'week' ? 'week' : 'day';
-    /* period 必须写回 cfg：段落表按它挑模板，字段按它算窗口，校验措辞也读它。
+    /* 周期跟着**组**走，不跟方案：周方案里接了一个日套件，那一组必须按日窗口
+       取数、按日措辞写。方案周期只用于主窗口与校验口径（见 run）。 */
+    const period = group && group.period === 'week' ? 'week' : 'day';
+    /* period 必须写回 cfg：字段按它算窗口，校验措辞也读它。
        少写这一句的表现是「点了每周，出来的还是日报那四段」——多套时更糟：
        日那一套会照着周报的措辞写，而窗口是当日的。 */
     const cfg = base.period === period ? base
       : HT.normalizeCfg(Object.assign({}, base, { period }));
+    /* 按 id 在归一化后的配置里重新取一次组：base 可能是旧对象，
+       而 repaint / 多套合并都要用归一化后的那份正文。 */
+    const gid = group && group.id;
+    const g = (gid && (cfg.groups || []).filter(x => x.id === gid)[0]) || group;
     const W = HT.buildWindows(now, cfg, period);
-    /* 段落 = 这一套模板里打开的那几段；模板内容用不到的数据源不会被请求 */
-    const segs = HT.buildSegments(cfg, period);
+    /* 段落 = 这一组模板里打开的那几段；模板内容用不到的数据源不会被请求 */
+    const segs = HT.buildSegments(cfg, g);
 
     /* 1. 取数计划 */
     const need = Object.create(null);
@@ -971,9 +977,11 @@
          取数时的段落表，设置里调了顺序、增删了段落、改了标题、关了某一段，
          它一样都不知道。表现是"调完顺序点保存，稿子一动不动"，看着像保存没生效，
          其实配置早就存进去了。重建只改"怎么排、怎么写"，D 里的数一个都不动。
+         重建要**按组 id**取（不是按周期）：多套时 cfg2.period 是主周期，
+         照它取会把日那一套重建成周组。组被删了才落到同周期第一个组。
          新模板若引用了这次没取的字段，buildContext 拿不到就会留空并在校验里报出来——
          要真补数得点一次生成，那是另一件事，这里不假装能替它做。 */
-      const segs2 = HT.buildSegments(cfg2);
+      const segs2 = HT.buildSegments(cfg2, gid);
       const it = segs2.map(sg => ({ i: sg.i, key: sg.key, label: sg.label, text: sg.render(c2) }));
       const ck = HT.buildChecks(c2, need);
       const judged2 = ck.filter(x => !x.note);
@@ -1093,17 +1101,17 @@
   }
 
   /**
-   * 一轮出稿。按「输出组合」可能要出多套（周模式默认 = 周模板 + 日模板）：
-   * 每套一个 runOne，各取各的窗口、各用各的模板，最后把段落合在一份稿子里。
+   * 一轮出稿。按**简报方案**接起若干片段组（周方案默认 = 周套件 + 日套件）：
+   * 每组一个 runOne，各取各的窗口、各用各的模板，最后把段落合在一份稿子里。
    *
    * 合并规则：
-   *   · 段落按组合里写的顺序排（'week、day' 就是先周后日），i 重编号；
-   *   · 段落的 key 加上套名前缀（'week/xxxx'）。两套模板可能撞 id
+   *   · 段落按方案里组的顺序排，组内按组自己的顺序，i 重编号；
+   *   · 段落的 key 加上**组 id** 前缀（'g-week/t1'）。两组的模板可能撞 id
    *     （都是 s1、s2），不前缀化的话，设置页调完顺序重新成文时，
-   *     "手改过的那段"会按 key 对到另一套的段上去；
-   *   · 校验只取**主周期那一套**：两套的窗口不同，把两份校验摞在一起
-   *     会出现同一个 key 两个结论。主套之外的段不参与核对——导出与正文
-   *     仍然齐全，只是核对结论只覆盖主套。
+   *     "手改过的那段"会按 key 对到另一组的段上去；
+   *   · 校验只取**方案里第一组**：不同组的窗口不同，把两份校验摞在一起
+   *     会出现同一个 key 两个结论。其余组的段不参与核对——导出与正文
+   *     仍然齐全，只是核对结论只覆盖第一组。
    */
   async function run(opts) {
     const o = opts || {};
@@ -1111,35 +1119,39 @@
     const period = (o.period || base0.period) === 'week' ? 'week' : 'day';
     const cfg = period === base0.period ? base0
       : HT.normalizeCfg(Object.assign({}, base0, { period }));
-    const sets = HT.setsOf(cfg, period);
+    const groups = HT.planGroups(cfg, period);
     const reqStart = HT.requestCount();
 
-    /* 单套是常态（日模式默认就一套）：走原路，不额外包一层，
+    /* 单组是常态（日模式默认就一组）：走原路，不额外包一层，
        逐字保持（1.12.12）的行为与返回结构。 */
-    if (sets.length === 1) {
-      const one = sets[0];
+    if (groups.length === 1) {
+      const one = groups[0];
       const r = await runOne(o, one, cfg);
-      r.items.forEach(it => { it.set = one; it.key = one + '/' + it.key; });
+      r.items.forEach(it => {
+        it.set = one.period; it.gid = one.id; it.key = one.id + '/' + it.key;
+      });
       r.meta.requests = HT.requestCount() - reqStart;
-      r.meta.sets = sets.slice();
+      r.meta.sets = [one.period];
+      r.meta.groups = [one.id];
       return r;
     }
 
     let done = 0;
     const parts = [];
-    for (let k = 0; k < sets.length; k++) {
-      const st = sets[k];
+    for (let k = 0; k < groups.length; k++) {
+      const st = groups[k];
       const r = await runOne(Object.assign({}, o, {
         onProgress: (i, n, label) => {
           if (o.onProgress) o.onProgress(done + i, done + n, label);
         }
       }), st, cfg);
       done += r.steps || 0;
+      r.gid = st.id;
       parts.push(r);
     }
 
     const tag = (p, it) => Object.assign({}, it, {
-      set: p.window.period, key: p.window.period + '/' + it.key
+      set: p.window.period, gid: p.gid, key: p.gid + '/' + it.key
     });
     const items = [];
     parts.forEach(p => p.items.forEach(it => items.push(tag(p, it))));
@@ -1157,16 +1169,16 @@
       if (p.meta.slow && (!slow || p.meta.slow.ms > slow.ms)) slow = p.meta.slow;
     });
 
-    /* 设置页保存后的重排：两套各自用同一批数重算，再按同样的规则合并。
-       组合本身变了（勾上 / 取消一套）这里不处理——那要重新取数，
+    /* 设置页保存后的重排：每组各自用同一批数重算，再按同样的规则合并。
+       方案本身变了（接了别的组 / 换了组序）这里不处理——那要重新取数，
        下次点查询才是它生效的时刻。 */
     const repaint = (newCfg, newW) => {
       const cfg2 = HT.normalizeCfg(newCfg || cfg);
-      /* 每套都要用自己的周期与窗口重算：
-         · 周期——repaint 里会把 period 钉回"这一套"的周期，传主周期的 cfg
-           进去，日套就会拿周报模板重建（周报的措辞 + 日窗口的数）；
-         · 窗口——面板传进来的是主套的窗口，日套照抄会把"截至…"写成周窗口。
-         所以这里按各套的 period 现算一次。newW 只用来取"按哪一刻算"。 */
+      /* 每组都要用自己的周期与窗口重算：
+         · 周期——repaint 里会把 period 钉回"这一组"的周期，传主周期的 cfg
+           进去，日组就会拿周报模板重建（周报的措辞 + 日窗口的数）；
+         · 窗口——面板传进来的是主组的窗口，日组照抄会把"截至…"写成周窗口。
+         所以这里按各组的 period 现算一次。newW 只用来取"按哪一刻算"。 */
       const atOf = wn => {
         try {
           const d = wn && wn.DAY && (wn.DAY.e || wn.DAY.s);
@@ -1199,7 +1211,8 @@
       meta: Object.assign({}, main.meta, {
         requests: HT.requestCount() - reqStart,
         notices, sources, times, slow,
-        sets: sets.slice()
+        sets: HT.setsOf(cfg, period),
+        groups: parts.map(p => p.gid)
       })
     };
   }

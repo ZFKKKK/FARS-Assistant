@@ -466,8 +466,10 @@
 .ht-ico.ht-gen { color: var(--ht-ac); }
 .ht-ico.ht-gen:hover { background: var(--ht-ac-w); color: var(--ht-ac-d); }
 .ht-ico.ht-gen svg { width: 15px; height: 15px; stroke-width: 2; }
-/* 查询：一个环。**静止与查询中是同一个形状**，唯一的变化是"亮的那一段转起来"。
-   轨道（.tr）是同一个强调色的 18%，亮段（.ar）就是 --ht-ac 本身，占 1/4 圈。
+/* 查询：一个环。**静止是整圈实蓝，查询中缺口从整圈里抽出来、接着转起来**。
+   轨道（.tr）是同一个强调色的 18%，只在转起来的那一刻从缺口里露出来当参照。
+   静止不做成缺口的理由：没查询之前它什么都不代表，缺一块会被读成
+   "缺了一个口 / 加载到一半"；一个完整的圆才是"这里是查询"。
    （1.12.13）之前静止时画放大镜、查询中整颗换成 border 环：切换那一刻按钮上
    的东西整个被换掉，视线得重新找一次；现在只当它"从停着变成转着"。
 
@@ -477,17 +479,26 @@
 .ht-ico.ht-gen .ht-ring { width: 15px; height: 15px; stroke-width: 2.2; }
 .ht-ico.ht-gen .ht-ring circle { fill: none; stroke: var(--ht-ac); }
 .ht-ico.ht-gen .ht-ring .tr { opacity: .18; }
-/* 旋转中心是画布中心，不是元素默认的左上角 */
-.ht-ico.ht-gen .ht-ring .ar { transform-origin: 12px 12px; }
+/* 旋转中心是画布中心，不是元素默认的左上角。
+   静止时 dasharray 是整圈（52.8 0 = 周长，缺口 0），查询中变成 1/4 圈缺口：
+   两个值都是"两段长度"，浏览器可以逐值插值，所以是**缺口从整圈里长出来**，
+   不是换了一个图标。转完冷却结束再插值回去，还是那个满圈。 */
+.ht-ico.ht-gen .ht-ring .ar {
+  transform-origin: 12px 12px;
+  stroke-dasharray: 52.8 0;
+  transition: stroke-dasharray var(--ht-d-content) var(--ht-e-out);
+}
 .ht-ico.ht-gen.is-busy .ht-ring .ar {
+  stroke-dasharray: 13.2 39.6;
   animation: ht-spin var(--ht-d-spin) linear infinite;
 }
 @keyframes ht-spin {
   to { transform: rotate(360deg); }
 }
-/* 系统偏好"减少动态效果"时不转：环还是那个环，静止亮一段，
-   仍然看得出"这一颗在忙"，而不是完全没反馈。 */
+/* 系统偏好"减少动态效果"时不转：缺口还是抽出来了（这是状态，不是动画），
+   只是不转，仍然看得出"这一颗在忙"，而不是完全没反馈。 */
 @media (prefers-reduced-motion: reduce) {
+  .ht-ico.ht-gen .ht-ring .ar { transition: none; }
   .ht-ico.ht-gen.is-busy .ht-ring .ar { animation: none; }
 }
 /* 取数中与冷却期都只是"置灰"，按钮自己不画任何进度——
@@ -2545,8 +2556,166 @@
   display: flex;
   gap: var(--ht-s2);
 }
-/* 输出组合：两个平铺复选框，不折行、不占满宽 */
-.st-checks-row { flex: 0 0 auto; flex-wrap: nowrap; padding: 0; gap: var(--ht-s3); }
+/* ── 片段组与简报方案（1.12.15）─────────────────────────────
+   模板组里现在是三条：方案切换行 → 方案里的组（有序）→ 当前组的卡片。
+   组的顺序就是出稿顺序，所以列表用序号说话；"当前在编哪一组"用一圈强调色
+   边框标出来，与下面那块编辑区是同一件事的两处样子。 */
+.st-hint {
+  margin: var(--ht-s1) 0 0;
+  font-size: var(--ht-t2);
+  line-height: var(--ht-lh-snug);
+  color: var(--ht-ink-3);
+}
+.st-plan-hd {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ht-s2);
+  margin: var(--ht-s3) 0 var(--ht-s1);
+}
+.st-plan-hd .st-pmeta { margin-left: auto; }
+.st-plist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ht-s1);
+}
+.st-pitem {
+  display: flex;
+  align-items: center;
+  border-radius: var(--ht-r-sm);
+  background: var(--ht-bg-1);
+  box-shadow: inset 0 0 0 1px var(--ht-line);
+}
+/* 当前编辑的那一组：一圈强调色。与编辑区是"选中的组 ↔ 正在编的内容"，
+   两处指同一件事，只给一处标会让人找不着对应关系。 */
+.st-pitem.is-cur { box-shadow: inset 0 0 0 1px var(--ht-ac); }
+.st-pick {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--ht-s2);
+  padding: var(--ht-s2) var(--ht-s3);
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: var(--ht-ink-1);
+  font: inherit;
+  cursor: pointer;
+}
+.st-pick:focus-visible { outline: 2px solid var(--ht-ac); outline-offset: -2px; }
+.st-pn {
+  flex: 0 0 auto;
+  font-family: var(--ht-mono);
+  font-size: var(--ht-t2);
+  letter-spacing: var(--ht-ls-none);
+  color: var(--ht-ink-3);
+}
+.st-pname {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ht-t3);
+  font-weight: var(--ht-w-bold);
+}
+.st-pmeta {
+  flex: 0 0 auto;
+  font-size: var(--ht-t2);
+  color: var(--ht-ink-3);
+  white-space: nowrap;
+}
+.st-pacts {
+  flex: 0 0 auto;
+  display: flex;
+  gap: var(--ht-s1);
+  padding-right: var(--ht-s2);
+}
+.st-pb {
+  min-width: 24px;
+  height: 24px;
+  padding: 0 var(--ht-s1);
+  border: 0;
+  border-radius: var(--ht-r-xs);
+  background: transparent;
+  color: var(--ht-ink-2);
+  font-size: var(--ht-t2);
+  line-height: 1;
+  cursor: pointer;
+}
+.st-pb:hover:not(:disabled) { background: var(--ht-ac-w); color: var(--ht-ac-d); }
+/* 到头的那一头置灰：还能点的方向才是可点的，不必点一下才知道没反应 */
+.st-pb:disabled { opacity: .3; cursor: default; }
+.st-plan-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ht-s1);
+  margin-top: var(--ht-s2);
+}
+.st-pin {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--ht-s1);
+  padding: var(--ht-s1) var(--ht-s2);
+  border: 1px dashed var(--ht-line);
+  border-radius: var(--ht-r-sm);
+  background: transparent;
+  color: var(--ht-ink-1);
+  font: inherit;
+  font-size: var(--ht-t2);
+  cursor: pointer;
+}
+.st-pin:hover { border-color: var(--ht-ac); color: var(--ht-ac-d); background: var(--ht-ac-w); }
+.st-pin i { font-style: normal; color: var(--ht-ink-3); }
+/* 当前组标题行：组名（可改名）+ 这一组的取数周期 + 段数 + 删除 */
+.st-grpbar {
+  display: flex;
+  align-items: center;
+  gap: var(--ht-s2);
+  margin: var(--ht-s3) 0 var(--ht-s1);
+}
+.st-gname {
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ht-ink-1);
+  font: inherit;
+  font-size: var(--ht-t3);
+  font-weight: var(--ht-w-bold);
+  cursor: text;
+}
+.st-gname:hover { color: var(--ht-ac-d); }
+.st-gname-in {
+  width: 132px;
+  padding: var(--ht-s1) var(--ht-s2);
+  border: 1px solid var(--ht-ac);
+  border-radius: var(--ht-r-xs);
+  background: var(--ht-bg-0);
+  color: var(--ht-ink-1);
+  font: inherit;
+  font-size: var(--ht-t3);
+  font-weight: var(--ht-w-bold);
+}
+.st-grpbar .st-pmeta { margin-left: auto; }
+.st-gdel {
+  padding: var(--ht-s1) var(--ht-s2);
+  border: 0;
+  border-radius: var(--ht-r-xs);
+  background: transparent;
+  color: var(--ht-ink-3);
+  font: inherit;
+  font-size: var(--ht-t2);
+  cursor: pointer;
+}
+.st-gdel:hover { background: var(--ht-bg-2); color: var(--ht-ink-1); }
 /* 配置文件的位置：等宽字，读起来像路径而不是一句说明 */
 .st-path { font-family: var(--ht-mono); font-size: var(--ht-t2); letter-spacing: var(--ht-ls-none); }
 /* 「伤亡」里每日 / 每周各一套行，同一时刻只显示一套。

@@ -151,17 +151,6 @@
 
     btn: (r) => row(r.k, btn(r.act, r.text), r.desc),
 
-    /* 输出组合：一行几个平铺复选框（日模板 / 周模板）。
-       为什么不复用 checks：那一套是"标题独占一行 + 右端全选 + 选项折行"，
-       为的是起火原因 8 项、明细列 37 项那种规模；这里只有两项，摊成一行就够，
-       摆成小节反而比选项本身还占地方。
-       data-n 直接写套名（day / week）：collect 的 checks 分支原样收走，
-       存进配置就是「day、week」这样的串，与其它复选组同一条读写路径。 */
-    sets: (r) => row(r.k, '<div class="st-checks st-checks-row" data-f="' + r.f + '">' +
-      (r.items || []).map(it =>
-        '<label class="st-chk"><input type="checkbox" data-n="' + it.v + '">' +
-        '<span>' + esc(it.t) + '</span></label>').join('') + '</div>', r.desc),
-
     /* 只读展示：存储占用、诊断计数、版本号。同一行可以再挂几个按钮 */
     note: (r) => row(r.k,
       '<span class="st-unit" data-f="' + r.f + '">—</span>' +
@@ -241,38 +230,35 @@
          只有站在切换按钮旁边才说得清是哪一套。挂在组标题右端时，
          它离切换按钮隔着整块列表，点之前得先想一下现在编的是日还是周。 */
       rows: [
-        /* 编哪一套（1.12.0）+ 这一套的两个动作，同一行：
-           左边决定"现在编的是哪一套"，右边是"对这一套做什么"。
-           日 / 周同时决定下面三块内容——输出组合、段落卡片、伤亡数字，
-           它们是同一套的东西；各配一个切换按钮，就会出现"上面是日、下面是周"。 */
+        /* 简报方案切换行（1.12.15）：左边决定编哪个方案（= 标题栏那颗日 / 周，
+           两处切的是同一件事），右边两个动作对这一份方案与它的片段组生效。
+           日 / 周不再意味着"两份互不相干的模板"：方案只是"按序接哪几个片段组"，
+           周方案默认接「周基础套件 + 日基础套件」，所以周报里同时有当日那几段。 */
         {
           t: 'body',
           body: '<div class="st-tpbar">' +
-            '<span class="ht-seg st-tpseg" role="group" aria-label="编辑哪一套模板">' +
-            '<button type="button" data-act="tplSet" data-set="day">日</button>' +
-            '<button type="button" data-act="tplSet" data-set="week">周</button>' +
+            '<span class="ht-seg st-tpseg" role="group" aria-label="简报方案">' +
+            '<button type="button" data-act="planSet" data-plan="day">日</button>' +
+            '<button type="button" data-act="planSet" data-plan="week">周</button>' +
             '</span>' +
             '<span class="st-tpacts">' +
-            btn('tplReset', '恢复默认') + btn('tplAdd', '新建') +
-            '</span></div>'
+            btn('tplReset', '恢复默认') + btn('grpAdd', '新建片段组') +
+            '</span></div>' +
+            '<p class="st-hint">标题栏的日 / 周切的就是这里：一个方案按序接起几个片段组，' +
+            '顺序即出稿顺序。</p>'
         },
 
-        /* 输出组合（1.12.13）：这一期出稿包含哪几套模板。
-           行上带 set：切到「日」就是 daySets、切到「周」就是 weekSets——
-           同一个位置回答同一个问题，不必为两套各开一屏。 */
-        {
-          k: '输出组合', t: 'sets', f: 'daySets', cfg: 'daySets', set: 'day',
-          items: [{ v: 'day', t: '日模板' }, { v: 'week', t: '周模板' }],
-          desc: '日模式每期出稿包含哪几套模板；勾两套就是两份正文一起出'
-        },
-        {
-          k: '输出组合', t: 'sets', f: 'weekSets', cfg: 'weekSets', set: 'week',
-          items: [{ v: 'day', t: '日模板' }, { v: 'week', t: '周模板' }],
-          desc: '周模式每期出稿包含哪几套模板；默认周模板 + 日模板（周报同时报当日）'
-        },
+        /* 方案里的片段组（有序）与还没加入的组。
+           内容由 settings.js 按内存里的 groups / plans 画：顺序、数量都随操作变，
+           写成声明行反而要在这里再解释一遍"为什么是动态的"。 */
+        { t: 'body', body: '<div class="st-plan" data-f="plan"></div>' },
 
-        /* 段落卡片：进来就能看见这一套稿子有哪几段。 */
-        { t: 'body', body: '<div class="st-tpls" data-f="tpls"></div>' },
+        /* 当前编辑的组：组名、周期、段数、组级动作，下面是这个组的段落卡片。 */
+        {
+          t: 'body',
+          body: '<div class="st-grp" data-f="grp"></div>' +
+            '<div class="st-tpls" data-f="tpls"></div>'
+        },
 
         /* 伤亡紧接卡片（1.12.13）：这几个数是**替换进上面那些句子的数字**，
            所以跟着模板走、位置在模板之下；口径讲的是"怎么算"，排在它后面。
@@ -478,7 +464,7 @@
     return list;
   };
 
-  const BINDABLE_TYPES = { switch: 1, num: 1, text: 1, checks: 1, sets: 1 };
+  const BINDABLE_TYPES = { switch: 1, num: 1, text: 1, checks: 1 };
   const bindable = () => rows().filter(r => r.cfg && BINDABLE_TYPES[r.t]);
 
   /* ── 配置键归档 ─────────────────────────────────────────
@@ -490,16 +476,15 @@
        的每日时刻，用户不直接改它，所以归 panel 而不是 ui。 */
     anchor: 'panel',
     baseAt: 'panel',
-    /* 每日 / 每周：只在面板上切（那一行统计周期），设置页不重复给入口——
-       设置页编的是模板内容，用哪一套由面板按当时要出的稿子决定。 */
-    period: 'panel',
-    templates: 'ui',
-    /* 周报两段。与 templates 同一个编辑器、同一套占位符，只是内容不同。 */
-    weekTemplates: 'ui',
-    /* 输出组合（1.12.13）：日 / 周两种模式下，每期出稿包含哪几套模板。
-       存成顿号串（'week、day'），与起火原因、导出列同一条读写路径。 */
-    daySets: 'ui',
-    weekSets: 'ui',
+    /* 当前简报方案（日 / 周）。面板标题栏那颗按钮与设置页模板组的分段按钮
+       切的是同一个键（1.12.15）：方案决定这一期接哪几个片段组。 */
+    period: 'ui',
+    /* 片段组与简报方案（1.12.15）：模板的唯一真源。
+       groups 是若干"固定打包的原子模板"，plans 是日 / 周各自按序接哪几个组。
+       界面上由方案列表 + 组编辑器承载（不是一格输入框），
+       所以下面的 uiKeys 把它们单独算作界面键。 */
+    groups: 'ui',
+    plans: 'ui',
     shortTown: 'ui',
     townMerge: 'ui',
     coreTowns: 'ui',
@@ -562,7 +547,8 @@
     /**
      * 归档为「界面」（ui）的键必须实际落在某个控件上。
      * 下面这几类不在 bindable() 里，但界面上确有入口，所以单独算进来：
-     *   · templates / weekTemplates —— 富文本模板编辑器（同一处，切换着编）；
+     *   · groups / plans —— 方案列表 + 片段组编辑器（1.12.15，整块由 settings.js 画）；
+     *   · period —— 模板组那颗「日 / 周」分段按钮（与标题栏切的是同一个键）；
      *   · coreTowns —— 多选浮层（picker 行）；
      *   · dirNum 那一行除 cfg 之外的另两个键（幅度、方向按钮）。
      */
@@ -578,7 +564,7 @@
           if (!r.noPct) out.push(r.cfg2);
         }
       });
-      return out.concat(['templates', 'weekTemplates']);
+      return out.concat(['groups', 'plans', 'period']);
     }
   };
 })(window);

@@ -10,11 +10,12 @@
  *      它们是模板里 `{t:'auto'}` 块的实现，也是默认模板的唯一内容。
  *      这些措辞是有条件的（只列非零项、零值另给口径、分类加总严格 100%），
  *      所以留成代码而不是纯字段拼接；用户想自定义，把它拆成字段块即可。
- *   2. buildSegments(cfg) —— 按 cfg.templates 组装出本次要出的段落：
- *      {i, key, title, needs, render(c)}，report.js 只认这个结果。
+ *   2. buildSegments(cfg, group) —— 把**一个片段组**的原子模板组装成
+ *      本次要出的段落：{i, key, title, needs, render(c)}，report.js 只认这个结果。
+ *      一轮出稿由 report 按简报方案接起若干组，每组各调一次。
  *
  * 段落顺序口径（0.8 起）：按"从当日到年度"递减——记录 → 每日一句 → 全市条目 → 全年累计。
- * 模板可以在设置页增删改序，这里不再写死。
+ * 组内顺序在设置页可调，组之间的顺序由方案决定，这里不再写死。
  */
 (function (g) {
   'use strict';
@@ -266,24 +267,45 @@
    * @param {object} cfg normalizeCfg 之后的配置
    */
   /**
-   * 这一轮该用哪一套模板。
+   * 这一轮的模板从哪来（1.12.15 三层结构）。
    *
-   * 每日与每周是**两套模板**，不是一套模板里的两段：日报四段、周报两段，
-   * 段落数与标题都不一样，塞进一个列表里只会让人每次生成前先去勾选半天。
-   * 两套共用同一份归一化（config.js 的 normTemplates）与同一个编辑器，
-   * 所以字段、写法、插入菜单完全一致，切换周期不改变任何编辑能力。
+   *   原子模板 → 片段组 → 简报方案
+   *
+   * 出稿时由 report 按方案接起若干**片段组**，每个组各交一份模板列表。
+   * 组自带周期：它决定这一组按哪个窗口取数（周套件取周窗口、日套件取日窗口），
+   * 方案只决定"接哪些、谁在前"。所以这里的入参是**组**，不是"日 / 周"。
+   *
+   * ref 允许四种写法，都是为了兼容旧调用：
+   *   · 组对象            —— report 传进来的，正常路径
+   *   · 组 id              —— 设置页预览、按 id 取
+   *   · 'day' / 'week'    —— 旧调用（verify 与几处老代码），取该周期第一个组
+   *   · 省略              —— 取 cfg.period 那个周期的第一个组
    */
-  /** 取哪一套模板。第三参 set 显式指定（'day' / 'week'）——
-   *  （1.12.13）起一轮可能同时出两套，不能再从 cfg.period 猜"这一套是谁"。 */
-  function tplListOf(cfg, set) {
-    if (!cfg) return HT.DEFAULT_TEMPLATES || [];
-    const week = (set || cfg.period) === 'week';
-    const own = week ? cfg.weekTemplates : cfg.templates;
-    return own || (week ? HT.DEFAULT_WEEK_TEMPLATES : HT.DEFAULT_TEMPLATES) || [];
+  function groupOf(cfg, ref) {
+    const gs = (cfg && Array.isArray(cfg.groups) && cfg.groups.length) ? cfg.groups : [];
+    if (ref && typeof ref === 'object') return ref;
+    if (typeof ref === 'string' && ref && ref !== 'day' && ref !== 'week') {
+      const byId = gs.filter(g => g.id === ref)[0];
+      if (byId) return byId;
+    }
+    const p = (ref === 'week' || ref === 'day') ? ref
+      : (cfg && cfg.period === 'week' ? 'week' : 'day');
+    return gs.filter(g => g.period === p)[0] || gs[0] || null;
   }
 
-  function buildSegments(cfg, set) {
-    const tpls = tplListOf(cfg, set);
+  /** 取这一组的模板列表。组认不出来时退回到派生视图（cfg.templates），
+   *  那是 normalizeCfg 从第一个日组抄出来的，至少不会是空稿。 */
+  function tplListOf(cfg, ref) {
+    const g = groupOf(cfg, ref);
+    if (g && Array.isArray(g.tpls)) return g.tpls;
+    if (!cfg) return HT.DEFAULT_TEMPLATES || [];
+    const week = ref === 'week' || (!ref && cfg.period === 'week');
+    return (week ? cfg.weekTemplates : cfg.templates)
+      || (week ? HT.DEFAULT_WEEK_TEMPLATES : HT.DEFAULT_TEMPLATES) || [];
+  }
+
+  function buildSegments(cfg, ref) {
+    const tpls = tplListOf(cfg, ref);
     return tpls.filter(t => t.on !== false).map((t, i) => {
       const text = String(t.text == null ? '' : t.text);
       return {
@@ -301,6 +323,6 @@
   Object.assign(HT, {
     AUTO, TYPE_DEFS, yoyWord,
     dirOf, yoyDirWord, yoyPlain,
-    tplListOf, buildSegments
+    tplListOf, groupOf, buildSegments
   });
 })(typeof window !== 'undefined' ? window : globalThis);
