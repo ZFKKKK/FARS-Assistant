@@ -52,15 +52,12 @@
   const btn = (act, text, extra) =>
     '<button class="st-btn" type="button" data-act="' + act + '"' + (extra || '') + '>' + esc(text) + '</button>';
 
-  /* 导航 / 组标题右端那一排动作。带 hold 的走长按确认：
-     不可撤销的动作（重置 / 还原）不该是一点就成的普通按钮。
-
-     data-hold 上写的是**动作名**，不是 1：长按的参数挂在按钮上、触发哪个动作也
-     挂在按钮上，settings.js 的 wireHold 才知道按满了该跑哪一段。写 1 的时候
-     全站只有一个"长按"动作，多出第二个就只能靠按钮文案去猜。 */
+  /* 导航 / 组标题右端那一排动作。
+     （1.12.17）长按只剩「恢复默认」一颗，它不走这里——那一颗由 settings.js 的
+     BTN_RESET 直接画成 .st-hold。这里全是普通按钮，破坏性的那两颗
+     （重置本组模板 / 还原）在点击分发里走两段式确认。 */
   const btnAct = a => btn(a.act, a.text,
     (a.hidden ? ' hidden' : '') +
-    (a.hold ? ' data-hold="' + a.act + '"' : '') +
     /* part 是「恢复本组」要退哪一组：不带上它，uiReset 拿到 null 就静默返回，
        滑杆推到头再点「恢复本组」毫无反应（1.12.16 实测踩到）。 */
     (a.part ? ' data-part="' + a.part + '"' : ''));
@@ -194,7 +191,7 @@
   };
 
   /* ── 结构 ───────────────────────────────────────────────
-     1.12.16 起这一页是**左分类树 + 右内容**：分组本身是导航上的一项，
+     （1.12.16）起这一页是**左分类树 + 右内容**：分组本身是导航上的一项，
      分组里再分「页」（pane）。为什么不再是一条长表单：
      模板那一块（方案 / 片段组 / 伤亡 / 口径）加上新增的界面手感三十行，
      一屏滚到底要滚七八屏，找一项只能靠记位置。分类树把"找"变成"点两下"。
@@ -295,12 +292,10 @@
                 '<button type="button" data-act="planSet" data-plan="week">周</button>' +
                 '</span>' +
                 '<span class="st-tpacts">' +
-                /* 它是这一行里与「新建片段组」并排的一颗动作，所以照普通按钮画
-                   （灰底那颗），不学右上角"安静"的那颗：旁边有按钮时，
-                   一颗长得像纯文字的东西会被当成标签，没人会去按住它。
-                   液面照旧从左边推进来——按住才执行这件事靠手感说，不靠外观说。 */
-                '<button class="st-btn st-hold" type="button" data-hold="tplReset">' +
-                '<i class="st-hold-fill"></i><span class="st-hold-t">重置本组模板</span></button>' +
+                /* 它是这一行里与「新建片段组」并排的一颗动作，所以照普通按钮画。
+                   （1.12.17）不再长按：长按只留给「恢复默认」那一颗；
+                   这一颗点第一下上膛、第二下动手，提示就写在页脚的提示条里。 */
+                btn('tplReset', '重置本组模板') +
                 btn('grpAdd', '新建片段组') +
                 '</span></div>'
             },
@@ -475,7 +470,7 @@
           /* 导出 / 导入在组标题右端（1.12.13）：它们是这一页仅有的两个动作，
              摊在"配置文件"那一行里时，那一行既说"存在哪儿"又说"怎么办"，
              读起来是两件事挤在一格里。 */
-          acts: [{ act: 'exp', text: '导出' }, { act: 'imp', text: '导入', hold: true }],
+          acts: [{ act: 'exp', text: '导出' }, { act: 'imp', text: '导入' }],
           rows: [
             { t: 'file' },
             { k: '存储占用', t: 'note', f: 'used', desc: '配置与模板占用的本机空间' }
@@ -489,7 +484,7 @@
                · 没同步成（断网、服务器忙）时露出「立即同步」；
                · 云端覆盖过本机时露出「还原」，退回归属那一份（只留一层）。
              开关「自动同步」不绑 cfg，它存在 cloudSync 那把键里。 */
-          acts: [{ act: 'syncRestore', text: '还原', hidden: true, hold: true }],
+          acts: [{ act: 'syncRestore', text: '还原', hidden: true }],
           rows: [
             {
               k: '同步', t: 'note', f: 'syncStat',
@@ -565,32 +560,42 @@
     const first = list.length ? list[0].key : '';
     const out = ['<div class="st-body" data-casset="' + casSet + '" data-pane-cur="' + first + '">'];
 
-    /* 分类树（branched menu）。组里有几页就折几项，单页组本身是一颗叶子：
-       叶子点一下就选中，带子页的组点一下只折叠——这是这套菜单的两种行为，
-       混成一种（点了就选中第一页）会让人在"想收起来"时被带着换了页。 */
-    out.push('<nav class="st-nav" data-f="nav" aria-label="设置分类"><ul class="st-tree">');
+    /* 分类树（branched menu，1.12.17 按官网 CSS 档重做）。
+       组里有几页就折几项，单页组本身是一颗叶子：叶子点一下就选中，
+       带子页的组点一下只折叠——这是这套菜单的两种行为，混成一种
+       （点了就选中第一页）会让人在"想收起来"时被带着换了页。
+
+       结构照抄参考实现的三层：
+         .st-nav      最左边一条导轨（渐变收尾），选中分组时导轨上滑一根 16px 的亮条
+         .st-tree     主干（每个展开的分组各画一段，x 由参数定）
+         .stn-tree    分支：竖线折圆角伸到分类名；选中那一项另有一条同路径的
+                      强调色线，靠 stroke-dashoffset 从主干"画"到它自己
+       线段是算出来的（行高 / 主干位置 / 圆角 / 线宽都是参数），所以这里只留一个
+       空 <svg> 当占位，几何由 uikit.js 的 navLayout 在挂载与改参数时写入。 */
+    out.push('<nav class="st-nav" data-f="nav" aria-label="设置分类"><div class="st-tree">' +
+      '<span class="stn-marker" aria-hidden="true"></span>');
     GROUPS.forEach(gp => {
       const kids = gp.panes && gp.panes.length ? gp.panes : null;
       if (!kids) {
-        out.push('<li class="stn-stem"><button class="stn-hd' + (gp.id === first ? ' is-on' : '') +
-          '" type="button" data-nav="' + gp.id + '">' + esc(gp.title) + '</button></li>');
+        out.push('<div class="stn stn-stem"><button class="stn-hd' + (gp.id === first ? ' is-on' : '') +
+          '" type="button" data-nav="' + gp.id + '">' + esc(gp.title) + '</button></div>');
         return;
       }
       const open = kids.some(p => gp.id + '.' + p.id === first);
-      out.push('<li class="stn"' + (open ? ' data-open="1"' : '') + '>' +
+      out.push('<div class="stn"' + (open ? ' data-open="1"' : '') + '>' +
         '<button class="stn-hd" type="button" data-navsec="' + gp.id + '" aria-expanded="' +
-        (open ? 'true' : 'false') + '"><i class="stn-dot" aria-hidden="true"></i>' +
-        '<span>' + esc(gp.title) + '</span><i class="stn-ar" aria-hidden="true"></i></button>' +
-        '<div class="stn-fold"><ul class="stn-kids">' +
+        (open ? 'true' : 'false') + '">' + esc(gp.title) + '</button>' +
+        '<div class="stn-fold"><div class="stn-body">' +
+        '<div class="stn-tree" data-sec="' + gp.id + '">' +
+        '<svg class="stn-lines" aria-hidden="true"></svg>' +
         kids.map(p => {
           const k = gp.id + '.' + p.id;
           const on = k === first;
-          return '<li><button class="stn-i' + (on ? ' is-on' : '') + '" type="button" data-nav="' + k + '"' +
-            (on ? ' aria-current="page"' : '') + '><i class="stn-br" aria-hidden="true"></i>' +
-            '<span>' + esc(p.title) + '</span></button></li>';
-        }).join('') + '</ul></div></li>');
+          return '<button class="stn-i' + (on ? ' is-on' : '') + '" type="button" data-nav="' + k + '"' +
+            (on ? ' aria-current="page"' : '') + '>' + esc(p.title) + '</button>';
+        }).join('') + '</div></div></div></div>');
     });
-    out.push('</ul></nav>');
+    out.push('</div></nav>');
 
     /* 内容：16 页一次性渲染好，只切显隐。不按需重建的理由是模板编辑器——
        它装在某一个页里，重建会把正在编的段与光标一起丢掉。 */
@@ -729,7 +734,7 @@
      *   · groups / plans —— 方案列表 + 片段组编辑器（1.12.16 起整块由 settings.js 画）；
      *   · period —— 模板组那颗「日 / 周」分段按钮（与标题栏切的是同一个键）；
      *   · coreTowns —— 多选浮层（picker 行）；
-     *   · ui —— 界面手感那一组的滑杆（1.12.16，嵌套键，按 part + key 组装）；
+     *   · ui —— 界面手感那一组的滑杆（1.12.16 起是嵌套键，按 part + key 组装）；
      *   · dirNum 那一行除 cfg 之外的另两个键（幅度、方向按钮）。
      */
     uiKeys: () => {

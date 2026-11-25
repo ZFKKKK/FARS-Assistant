@@ -277,7 +277,7 @@
       title: '设置导航',
       desc: '设置页左侧的分类树：主干线从分组折向分类名',
       items: [
-        { f: 'rowHeight', k: '行高', unit: 'px', min: 22, max: 40, step: 1, def: 28, desc: '分类树每一行的高度' },
+        { f: 'rowHeight', k: '行高', unit: 'px', min: 22, max: 40, step: 1, def: 30, desc: '分类项每一行的高度；分组标题跟着它略高一点' },
         { f: 'trunk', k: '主干位置', unit: 'px', min: 6, max: 26, step: 1, def: 12, desc: '竖线距左边界的距离；分支从这里折向分类名' },
         { f: 'radius', k: '转折圆角', unit: 'px', min: 0, max: 16, step: 1, def: 8, desc: '分支线拐弯处的圆角' },
         { f: 'lineWidth', k: '线宽', unit: 'px', min: 1, max: 3, step: 0.5, def: 1.5, desc: '主干与分支的线宽' },
@@ -299,11 +299,12 @@
       title: '长按按钮',
       desc: '「恢复默认 / 还原」这类不可撤销的动作：按住不放，液面从左边推满才算确认',
       items: [
-        { f: 'holdTime', k: '长按时长', unit: 'ms', min: 400, max: 3000, step: 50, def: 900, desc: '按住多久才算确认；太短容易误触，太长按着累' },
+        { f: 'holdTime', k: '长按时长', unit: 'ms', min: 400, max: 3000, step: 50, def: 1300, desc: '按住多久才算确认；太短容易误触，太长按着累' },
         { f: 'radius', k: '圆角', unit: 'px', min: 4, max: 14, step: 1, def: 7, desc: '按钮与液面的圆角' },
         { f: 'pressScale', k: '按下缩放', unit: '×', min: 0.9, max: 1, step: 0.005, def: 0.965, desc: '按住时整颗按钮缩到多少，1 = 不缩' },
-        { f: 'wave', k: '液面起伏', kind: 'bool', def: true, desc: '填充前沿那道起伏；关掉是一条直边' },
-        { f: 'waveAmplitude', k: '起伏幅度', unit: 'px', min: 0, max: 10, step: 1, def: 4, desc: '液面前沿起伏的高度' },
+        { f: 'wave', k: '液面起伏', kind: 'bool', def: true, desc: '填充前沿那道流动的波峰；关掉是一条直边' },
+        { f: 'waveAmplitude', k: '起伏幅度', unit: 'px', min: 0, max: 10, step: 1, def: 5, desc: '波峰的高度；按钮只有 26px 高，超过 8 会盖住字' },
+        { f: 'glow', k: '推满发光', kind: 'bool', def: true, desc: '按住时按钮外圈的光随液面涨满，完成时再散一圈' },
         { f: 'releaseTime', k: '回弹时长', unit: 'ms', min: 60, max: 400, step: 10, def: 180, desc: '松手后液面退回去的时长' },
         { f: 'resetAfter', k: '完成停留', unit: 'ms', min: 0, max: 3000, step: 50, def: 1300, desc: '完成后「已恢复」留多久再变回原标题，0 = 一直留着' }
       ]
@@ -326,7 +327,7 @@
       items: [
         { f: 'size', k: '尺寸', unit: 'px', min: 14, max: 20, step: 1, def: 18, desc: '圆的外径；按钮本身只有 24px' },
         { f: 'strokeWidth', k: '线宽', unit: 'px', min: 1, max: 3, step: 0.1, def: 2, desc: '圆与对勾的线宽' },
-        { f: 'dashes', k: '分段数', unit: '段', min: 1, max: 16, step: 1, def: 1, desc: '1 = 整圈（项目取这个，见（1.12.16）的决定）；调大变成刻度圈' },
+        { f: 'dashes', k: '分段数', unit: '段', min: 1, max: 16, step: 1, def: 8, desc: '静止时的刻度段数（8 是参考实现的取值）；1 = 整圈' },
         { f: 'arcLength', k: '弧长', unit: '', min: 0.2, max: 0.9, step: 0.01, def: 0.68, desc: '查询中那道弧占整圈的比例' },
         { f: 'spinDuration', k: '转速', unit: 'ms', min: 400, max: 2000, step: 50, def: 1100, desc: '转一圈的时长' },
         { f: 'drawDuration', k: '描线时长', unit: 'ms', min: 80, max: 600, step: 10, def: 240, desc: '完成 / 出错时对勾或叉画出来的时长' },
@@ -348,12 +349,40 @@
    * 为什么要对齐 step：滑杆只能给到刻度，手工改配置却可能给 27.3px——
    * 不清掉这个小尾巴，面板会为了半个像素去算一次布局。
    */
-  /** 步长暗示的小数位数：0.005 → 3，0.01 → 2，1 → 0 */
-  function uiStepDec(step) {
+  /** 步长暗示的小数位数：0.005 → 3，0.01 → 2，1 → 0 */  function uiStepDec(step) {
     const t = String(step == null ? 1 : step);
     const i = t.indexOf('.');
     return i < 0 ? 0 : t.length - i - 1;
   }
+
+  /* 界面参数的默认值版本：每次"改掉某个默认值"就 +1，
+     并在 UI_OLD_DEFAULTS 里记下那一版之前的旧值。 */
+  const UI_REV = 1;
+  const UI_OLD_DEFAULTS = {
+    nav: { rowHeight: 28 },
+    hold: { holdTime: 900, waveAmplitude: 4 },
+    mark: { dashes: 1 }
+  };
+
+  /** 把"还停在旧默认"的项删掉，让 normUi 落成新默认；自己调过的不动 */
+  function upgradeUi(raw) {
+    const src = raw && typeof raw === 'object' ? JSON.parse(JSON.stringify(raw)) : {};
+    Object.keys(UI_OLD_DEFAULTS).forEach(part => {
+      const t = src[part];
+      if (!t || typeof t !== 'object') return;
+      Object.keys(UI_OLD_DEFAULTS[part]).forEach(k => {
+        const old = UI_OLD_DEFAULTS[part][k];
+        if (t[k] == null || Number(t[k]) === old) delete t[k];
+      });
+    });
+    return src;
+  }
+
+  /* 这一次 normalizeCfg 有没有真把界面参数往上抬过。loadCfg 据此决定要不要
+     顺手写回存储——不写回的话，每次打开都重升一遍，「存储里的值」与
+     「界面上的出厂值」长期不是同一个数，验收脚本拿这两个对账就会红，
+     而且用户点保存时写回去的是升级后的值、退出再进来又变回旧的。 */
+  let uiBumped = false;
 
   function normUi(raw) {
     const src = raw && typeof raw === 'object' ? raw : {};
@@ -845,8 +874,21 @@
     cfg.siteFabSelectors = String(cfg.siteFabSelectors || '').trim().slice(0, 600);
     cfg.focusFont = Math.max(12, Math.min(22, Number(cfg.focusFont) || DEFAULT_CFG.focusFont));
     /* 界面参数：老配置没有这一个键，normUi 会给整份默认值；
-       半个 ui（只改过导航）也补齐，缺的那几项一样落回默认。 */
+       半个 ui（只改过导航）也补齐，缺的那几项一样落回默认。
+
+       （1.12.17）默认值升级过一次：1.12.16 的默认值是"先按项目取"的初稿，
+       这一版按参考实现重取（长按 0.9→1.3 秒、刻度圈 1→8 段、行高 28→30、
+       起伏 4→5）。**默认值改不到已经存过配置的人手上**，所以这里逐项判断：
+       值仍等于旧默认（或压根没写）才换；已经自己调过的不动。
+       用 uiRev 记一次，之后不再跑——否则用户把长按改回 0.9 秒，
+       下次读配置又被"升"成 1.3。 */
+    if (!(c && Number(c.uiRev) >= UI_REV)) {
+      const before = JSON.stringify(cfg.ui === undefined ? null : cfg.ui);
+      cfg.ui = upgradeUi(cfg.ui);
+      if (JSON.stringify(cfg.ui) !== before) uiBumped = true;
+    }
     cfg.ui = normUi(cfg.ui);
+    cfg.uiRev = UI_REV;
 
     /* ── 人数：老句子拆成数字（1.8.0） ──────────────────────
        只在"新键还空着"时填，避免把用户已经填过的新数覆盖掉
@@ -1026,7 +1068,15 @@
   function loadCfg() {
     return readStore().then(o => {
       const p = pack(o);
-      return normalizeCfg(p.cfgOf[p.activeId]);
+      uiBumped = false;
+      const cfg = normalizeCfg(p.cfgOf[p.activeId]);
+      /* 界面参数刚被抬到新默认：把结果写回存储。
+         失败不算错——升级是"顺手做的好事"，写不进去下次再升一遍即可，
+         千万别因此让整个面板读不到配置。 */
+      if (!uiBumped) return cfg;
+      uiBumped = false;
+      p.cfgOf[p.activeId] = cfg;
+      return writePack(p).then(() => cfg, () => cfg);
     });
   }
 

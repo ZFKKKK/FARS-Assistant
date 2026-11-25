@@ -87,9 +87,11 @@
        一颗普通按钮 + 一个 confirm 弹框，人闭着眼都能连点两下过去；
        液面推满才触发，是这类动作更合适的确认方式（参数在「界面 · 长按按钮」）。
        按钮上因此不再挂 data-act——否则一次普通点击就会走到 reset()。 */
-    const BTN_RESET = '<button class="st-btn st-quiet st-hold" type="button" data-hold="reset">' +
-      '<i class="st-hold-fill" aria-hidden="true"></i>' +
-      '<span class="st-hold-t">恢复默认</span></button>';
+    /* 恢复默认是**唯一**一颗长按按钮：它一步清掉模板、区县与全部偏好，
+       没有撤销。其余不可撤销的动作（重置本组模板 / 还原）走两段式——
+       长按是给"这一步最重"的那一颗用的，一颗排里全是长按等于没有重点。
+       结构由 uikit.js 的 buildHold 补齐（液面 / 波峰 / 反白字都要现建）。 */
+    const BTN_RESET = '<button class="st-hold" type="button" data-hold="reset">恢复默认</button>';
     const BTN_SAVE = '<button class="st-btn st-primary" type="button" data-act="save">保存</button>';
     const headActs = o.head || null;
     if (headActs) headActs.innerHTML = '<span class="st-msg" data-f="msg"></span>' + BTN_RESET + BTN_SAVE;
@@ -118,6 +120,9 @@
        那条路在纳入了编辑器状态之后就走不通了）。 */
     const navBox = root.querySelector('[data-f="nav"]');
     const paneBox = root.querySelector('[data-f="panes"]');
+    /* 分类树的分支线是算出来的（每组项数不同），页面画完才能排——
+       挂上之后改行高 / 字号会自己重排（uikit 里挂了 ResizeObserver）。 */
+    if (navBox && HT.mountNav) HT.mountNav(navBox);
     /* 首屏已经由 schema 画成「第一页 + 它所在的分组展开」，
        这里只把当前页记下来，免得第一次 fill 时又切一遍（那会把编辑器的
        入场动效重放一次）。 */
@@ -148,6 +153,8 @@
         hd.setAttribute('aria-expanded', open ? 'true' : 'false');
       });
       bodyBox.setAttribute('data-pane-cur', key);
+      /* 树上的两条反馈：选中项那条分支要"画"出来，导轨上的标记条要滑到组名上 */
+      if (HT.navSync) HT.navSync(navBox);
       /* 换页从顶上开始读：停在上一页滚到一半的位置，人第一眼看到的是
          "这页怎么从半截开始"。 */
       paneBox.scrollTop = 0;
@@ -162,6 +169,9 @@
       if (open) li.setAttribute('data-open', '1');
       else li.removeAttribute('data-open');
       hd.setAttribute('aria-expanded', open ? 'true' : 'false');
+      /* 收起时如果当前页就在这一组里，标记条要跟着收起来；
+         展开时它得滑出来——所以每次折叠都同步一次，而不是只在换页时。 */
+      if (HT.navSync) HT.navSync(navBox);
     }
 
     /* ── 界面手感（1.12.16）───────────────────────────────────
@@ -221,9 +231,10 @@
     }
 
     /** 长按按钮：把当前参数挂上去（改完滑杆回来再看，手感就是新的） */
-    /* 长按按钮的动作表：data-hold 上写的是动作名，文案与"做完"的文案都在这里，
-       不在按钮上各写一遍（三处文案不同步时，界面会先说"恢复默认"再说"已还原"）。 */
-    /** 打开文件选择框。导入是"整份覆盖"，所以它挂在长按按钮上（见 HOLD_ACT）。 */
+    /* 长按按钮的动作表。**只有「恢复默认」**——这是 1.12.17 按用户要求收紧的：
+       长按表示"这一步重到需要按住"，一屏里出现三四颗就变成了新的普通按钮。
+       重置本组模板 / 还原 / 导入都不是长按，走普通点击（破坏性的那两颗两段式）。 */
+    /** 打开文件选择框。导入是整份覆盖，但它只是"选一个文件"，并没有动手。 */
     function impPick() {
       const f = q('[data-f="impFile"]');
       if (!f) return;
@@ -232,10 +243,7 @@
     }
 
     const HOLD_ACT = {
-      reset: { label: '恢复默认', done: '已恢复', run: () => reset() },
-      tplReset: { label: '重置本组模板', done: '已重置', run: () => tplReset() },
-      syncRestore: { label: '还原', done: '已还原', run: () => syncRestore() },
-      imp: { label: '导入', done: '选文件', run: () => impPick() }
+      reset: { label: '恢复默认', done: '已恢复', run: () => reset() }
     };
 
     function wireHold() {
@@ -251,7 +259,7 @@
         if (!a) return;
         HT.hold(b, {
           holdTime: u.holdTime, radius: u.radius, pressScale: u.pressScale,
-          wave: u.wave, waveAmplitude: u.waveAmplitude,
+          wave: u.wave, waveAmplitude: u.waveAmplitude, glow: u.glow,
           releaseTime: u.releaseTime, resetAfter: u.resetAfter,
           label: a.label, doneLabel: a.done,
           onHold: a.run
@@ -384,8 +392,9 @@
 
        为什么不用 confirm()：面板是注入到别人页面里的，原生对话框一弹就把整个
        页面卡住（连 Esc 都不归面板管），而且系统样式的框与整块面板的观感断层。
-       为什么不用长按：长按是给"一排里的某一颗"用的（恢复默认 / 还原 / 导入），
-       删除组是列表项上就地发生的一下，旁边没有一排可站。 */
+       为什么不用长按：长按只留给「恢复默认」——它是唯一一颗"一整排里最重"的。
+       重置本组模板、还原这类"只影响一块"的动作走两段式：点错一下不会动手，
+       两下才动手，但也不必按住不放。 */
     let armed = { key: '', until: 0 };
     function arm(key, hint) {
       const now = Date.now();
@@ -915,7 +924,8 @@
      *
      *  内勤把某一段改坏了，最需要的是"回到出厂那几段"，而不是连框选区域、字号、
      *  屏蔽规则一起重设。只重置**这一组**——想把周报也恢复出厂，切过去再按一次。
-     *  与 reset() 同样没有 confirm：它挂在长按按钮上，按住不放本身就是确认。 */
+     *  不做 confirm，也不再长按（1.12.17 起长按只留给「恢复默认」）：
+     *  它是普通按钮，第一下上膛、第二下动手，见 arm()。 */
     function tplReset() {
       const g = grpOf(curGid);
       if (!g) return;
@@ -1260,7 +1270,17 @@
       if (act === 'updGet') { updGet(b); return; }
       if (act === 'updCopy') { updCopy(b); return; }
       if (act === 'syncNow') { syncNow(); return; }
-      if (act === 'syncRestore') { syncRestore(); return; }
+      /* 这两颗在 1.12.17 从长按改回普通点击 + 两段式：
+         它们各自只影响一块（这一组的模板 / 本机设置的来源），
+         长按的"重"应当留给「恢复默认」那一颗。 */
+      if (act === 'syncRestore') {
+        if (arm('syncRestore', '再点一次「还原」确认：用云端那一份覆盖本机设置')) syncRestore();
+        return;
+      }
+      if (act === 'tplReset') {
+        if (arm('tplReset', '再点一次「重置本组模板」确认：这一组的段回到出厂')) tplReset();
+        return;
+      }
       if (act === 'exp') { exportBackup(); return; }
       if (act === 'imp') { impPick(); return; }
     }
@@ -1347,8 +1367,8 @@
         const file = f.files && f.files[0];
         if (!file) return;
         /* 导入是"整份覆盖"，没有回滚路径：选错一个文件，现有的模板与偏好就全没了。
-           确认放在**弹选择框之前**——「导入」本身是长按按钮（见 HOLD_ACT），
-           按住不放才弹框。这里再问一遍等于问两遍同一件事，而且原生 confirm
+           确认放在**弹选择框之前**——「导入」这颗按钮走两段式（见 arm()），
+           点第二下才弹框。这里再问一遍等于问两遍同一件事，而且原生 confirm
            会把整个页面卡住（面板是注入的，框一出来连 Esc 都不归它管）。 */
         try {
           const text = await file.text();

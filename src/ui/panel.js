@@ -75,7 +75,10 @@
              内容由 showMeta() 现画：周期与条件时间都要跟着配置变，
              写在模板里就等于同时有两个地方定义同一件事。 -->
         <dl class="ht-range" id="ht-range"></dl>
-        <span class="ht-seg ht-per" id="ht-per" role="group" aria-label="统计周期"></span>
+        <!-- 1.12.17 起这一颗**不再带 .ht-seg**：那套旧样式自带 4px 内边距、
+             格间 gap 与「选中块」白底，与新滑块的 2px 裁剪窗口对不上——
+             两套 padding 一起生效时，滑块会比选中那一格高 4px、上移 2px。 -->
+        <span class="ht-per" id="ht-per" role="group" aria-label="统计周期"></span>
         <button class="ht-ico ht-gen" id="ht-gen" type="button"
                 aria-label="按条件时间查询成文" aria-disabled="true">${HT.markSvg(HT.DEFAULT_UI.mark)}</button>
         <!-- 拿走成品：复制全文 / 导出（清单或统计报表二选一）。只用图标，
@@ -1056,14 +1059,14 @@
       paintSess();
     }
 
-    /* 日 / 周的滑块。glideNext 由 setPeriod 置位：切周期时先滑、再落盘，
-       中途 showMeta 被别的路径重画也不会把动画打断——它只重贴位置。 */
-    let glideNext = false;
-
     function paintPer() {
       const per = periodOf();
       if (!perBox.querySelector('.ht-thumb')) {
-        perBox.innerHTML = '<i class="ht-thumb" aria-hidden="true"></i>' +
+        /* 滑块里那两份字是按钮的副本：底是强调色，副本用反白，
+           滑块盖住哪一格，哪一格就"反色"了——参考实现就是这么做的，
+           比"底下垫一块白、字另外变色"更稳：拉伸到一半时两格都只反一半。 */
+        perBox.innerHTML = '<i class="ht-thumb" aria-hidden="true">' +
+          '<span class="ht-per-copy">日</span><span class="ht-per-copy">周</span></i>' +
           '<button type="button" data-per="day"' +
           ' aria-label="统计周期：日（条件时间往前 24 小时）">日</button>' +
           '<button type="button" data-per="week"' +
@@ -1071,8 +1074,13 @@
       }
       perBox.querySelectorAll('[data-per]').forEach(b => {
         b.classList.toggle('on', b.getAttribute('data-per') === per);
+        b.setAttribute('aria-checked', b.getAttribute('data-per') === per ? 'true' : 'false');
       });
-      placeThumb(true);
+      /* 只有"周期真的变了"才滑：重画标题栏（存盘、状态字变化）也会走到这里，
+         每次都滑一遍等于每次都在动，人分不清哪一下才是他自己点的。 */
+      const prev = perBox.getAttribute('data-per');
+      perBox.setAttribute('data-per', per);
+      placeThumb(prev !== null && prev !== per);
     }
 
     /** 把滑块贴到当前选中的那一格；animate=false 时直接落位 */
@@ -1081,10 +1089,9 @@
       if (!t) return;
       const el = perBox.querySelector('[data-per].on');
       if (!el) return;
-      HT.glideThumb(perBox, t, el, !!animate && glideNext);
-      /* 贴好之后才显形：建出来到贴位之间那一帧，它只有 0 宽且停在左缘 */
+      HT.slideThumb(perBox, t, el, !!animate);
+      /* 贴好之后才显形：建出来到贴位之间那一帧，裁剪窗口还没算，会闪一下整条底 */
       t.classList.add('is-placed');
-      glideNext = false;
     }
 
     /** 展开编辑：在「条件时间」那一行**原位**浮出一层编辑框，两行读数一个字都不动。
@@ -1189,13 +1196,12 @@
       const next = p === 'week' ? 'week' : 'day';
       if (periodOf() === next) return;
       cfg.period = next;
-      /* 滑块先滑过去，再落盘：存储写失败时 showMeta 会把按钮的高亮改回来，
-         滑块跟着回去——两个方向都看得见"这一下没成"。 */
-      glideNext = true;
+      /* 滑块由 paintPer 比对 data-per 决定滑不滑：改完 cfg 再 showMeta，
+         滑块自己会滑过去；写失败时按钮会被改回来，滑块跟着回去——
+         两个方向都看得见"这一下没成"。 */
       try {
         await HT.saveCfg(cfg);
       } catch (e) {
-        glideNext = true;
         hint('周期没存上：' + HT.ERR_CARD.STORAGE.foot, btnGen);
         showMeta();
         return;
@@ -1676,7 +1682,7 @@
       if (panel.classList.contains('is-dim')) setDim(false);
       /* 点菜单以外的地方把菜单收掉。按钮自己那一下交给 click 去开合，这里跳过，
          否则 pointerdown 先收、click 再开，永远打不开。 */
-      if (!expMenu.hidden && !HT.inPath(e, expMenu) && !HT.inPath(e, btnExp)) closeExp();
+      if (expOpen && !HT.inPath(e, expMenu) && !HT.inPath(e, btnExp)) closeExp();
       /* 校验下拉同理：点它自己那一行不算"点外面"，否则同样是先收后开。 */
       if (CK && CK.isOpen() && !HT.inPath(e, ckPop) && !HT.inPath(e, stEl)) CK.toggle();
       /* 条件时间编辑框：点到框外就收回（点 #ht-base 除外——那一下是"再点一次改"，
@@ -1719,7 +1725,7 @@
       if (e.key === 'Escape') {
         /* 逐层退出：校验下拉 / 导出菜单 / 设置 / 问答 → 专注 → 面板。一个 Esc 撤一层 */
         if (CK && CK.isOpen()) { CK.toggle(); return; }
-        if (!expMenu.hidden) { closeExp(); return; }
+        if (expOpen) { closeExp(); return; }
         if (setOpen) { closeSettings(true); return; }
         if (F.isOpen()) { F.close(true); return; }
         if (S.isFocus()) { S.exitFocus(); return; }
@@ -1797,22 +1803,43 @@
        底下那块跟着滑；指针离开回到上一次停的那一行。行高、宽度、两个时长
        都是设置页「界面 · 导出菜单」里的参数（CSS 变量，见 panel.css）。 */
     const expGlide = HT.mountGlide ? HT.mountGlide(expMenu) : null;
+    /* expOpen 是"逻辑上开着"，expMenu.hidden 是"画面上没了"：
+       收起有一段 120ms 的淡出，这段时间元素还在，不能拿 hidden 当状态——
+       否则这 120ms 里点 ⇩ 会被当成"已经关了"，菜单反而打不开。 */
+    let expOpen = false;
+    let expTimer = 0;
 
     function closeExp() {
-      if (expMenu.hidden) return;
-      expMenu.hidden = true;
+      if (!expOpen) return;
+      expOpen = false;
       btnExp.setAttribute('aria-expanded', 'false');
       if (expGlide) expGlide.close();
+      expMenu.classList.remove('is-open');
+      expMenu.classList.add('is-closing');
+      clearTimeout(expTimer);
+      const cs = g.getComputedStyle(expMenu);
+      const wait = (parseFloat(cs.getPropertyValue('--ui-menu-pop-out')) || 120) + 20;
+      expTimer = setTimeout(() => {
+        expMenu.classList.remove('is-closing');
+        expMenu.hidden = true;
+      }, wait);
     }
 
     function toggleExp() {
-      if (!expMenu.hidden) { closeExp(); return; }
+      if (expOpen) { closeExp(); return; }
       if (gated()) return;
       /* 菜单右缘对齐按钮右缘：两颗按钮之间还有齿轮与帮助，往左铺才不会盖住标题 */
       const pr = panel.getBoundingClientRect(), br = btnExp.getBoundingClientRect();
       expMenu.style.right = Math.max(8, Math.round(pr.right - br.right)) + 'px';
       expMenu.style.top = Math.round(br.bottom - pr.top + 6) + 'px';
+      clearTimeout(expTimer);
+      expMenu.classList.remove('is-closing');
       expMenu.hidden = false;
+      /* 先落到"关着"那一帧，再加 is-open：同一个任务里直接加类，
+         浏览器会把两帧合并，菜单是"啪"地出现而不是从 0.95 长到 1。 */
+      void expMenu.offsetWidth;
+      expMenu.classList.add('is-open');
+      expOpen = true;
       btnExp.setAttribute('aria-expanded', 'true');
       if (expGlide) expGlide.open();
     }
