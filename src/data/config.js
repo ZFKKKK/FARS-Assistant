@@ -262,6 +262,123 @@
     week: { groups: ['g-week', 'g-day'] }
   };
 
+  /* ── 界面参数（1.12.16）──────────────────────────────────────
+     设置页左侧分类树、标题栏的日 / 周开关、导出菜单、查询图标和
+     「恢复默认」的长按按钮，各有几个手感参数。它们放在 data 层，
+     因为同一个数字要用在三处：DEFAULT_CFG.ui 的默认值、归一化时的上下限、
+     设置页那一行滑杆的 min / max / step。抄三遍迟早有一处漂移，
+     于是这张表是**唯一来源**，另两处都从它推出来。
+
+     kind: 'num'（滑杆）| 'bool'（开关）。默认值一律先按项目取：
+     面板只有 560px 宽、字号与间距都落在 4px 刻度上，所以默认值不是
+     网页示例里那套深色大控件的数字，而是"在 560px 里还站得住"的那一档。 */
+  const UI_PARAMS = {
+    nav: {
+      title: '设置导航',
+      desc: '设置页左侧的分类树：主干线从分组折向分类名',
+      items: [
+        { f: 'rowHeight', k: '行高', unit: 'px', min: 22, max: 40, step: 1, def: 28, desc: '分类树每一行的高度' },
+        { f: 'trunk', k: '主干位置', unit: 'px', min: 6, max: 26, step: 1, def: 12, desc: '竖线距左边界的距离；分支从这里折向分类名' },
+        { f: 'radius', k: '转折圆角', unit: 'px', min: 0, max: 16, step: 1, def: 8, desc: '分支线拐弯处的圆角' },
+        { f: 'lineWidth', k: '线宽', unit: 'px', min: 1, max: 3, step: 0.5, def: 1.5, desc: '主干与分支的线宽' },
+        { f: 'fontSize', k: '字号', unit: 'px', min: 11, max: 15, step: 1, def: 12, desc: '分类名的字号；比内容小一档，导航才不抢正文' }
+      ]
+    },
+    menu: {
+      title: '导出菜单',
+      desc: '标题栏那颗 ⇩ 点开的两行：菜单从图标那一角长出来，高亮块在两行之间滑',
+      items: [
+        { f: 'rowHeight', k: '行高', unit: 'px', min: 30, max: 52, step: 1, def: 40, desc: '一行的高度；两行文字（表名 + 说明）需要 38 以上' },
+        { f: 'radius', k: '圆角', unit: 'px', min: 4, max: 16, step: 1, def: 10, desc: '菜单与高亮块的圆角' },
+        { f: 'menuWidth', k: '宽度', unit: 'px', min: 160, max: 280, step: 2, def: 200, desc: '菜单的最小宽度；说明文字放不下时会自己撑宽' },
+        { f: 'glideDuration', k: '滑动时长', unit: 'ms', min: 0, max: 400, step: 10, def: 170, desc: '高亮块在两行之间滑过去的时长，0 = 直接跳' },
+        { f: 'popDuration', k: '展开时长', unit: 'ms', min: 60, max: 400, step: 10, def: 180, desc: '菜单从图标那一角长出来的时长' }
+      ]
+    },
+    hold: {
+      title: '长按按钮',
+      desc: '「恢复默认 / 还原」这类不可撤销的动作：按住不放，液面从左边推满才算确认',
+      items: [
+        { f: 'holdTime', k: '长按时长', unit: 'ms', min: 400, max: 3000, step: 50, def: 900, desc: '按住多久才算确认；太短容易误触，太长按着累' },
+        { f: 'radius', k: '圆角', unit: 'px', min: 4, max: 14, step: 1, def: 7, desc: '按钮与液面的圆角' },
+        { f: 'pressScale', k: '按下缩放', unit: '×', min: 0.9, max: 1, step: 0.005, def: 0.965, desc: '按住时整颗按钮缩到多少，1 = 不缩' },
+        { f: 'wave', k: '液面起伏', kind: 'bool', def: true, desc: '填充前沿那道起伏；关掉是一条直边' },
+        { f: 'waveAmplitude', k: '起伏幅度', unit: 'px', min: 0, max: 10, step: 1, def: 4, desc: '液面前沿起伏的高度' },
+        { f: 'releaseTime', k: '回弹时长', unit: 'ms', min: 60, max: 400, step: 10, def: 180, desc: '松手后液面退回去的时长' },
+        { f: 'resetAfter', k: '完成停留', unit: 'ms', min: 0, max: 3000, step: 50, def: 1300, desc: '完成后「已恢复」留多久再变回原标题，0 = 一直留着' }
+      ]
+    },
+    seg: {
+      title: '分段开关',
+      desc: '标题栏的日 / 周：滑块在两格之间先拉长、再挤进目标格',
+      items: [
+        { f: 'size', k: '高度', unit: 'px', min: 20, max: 32, step: 1, def: 24, desc: '整条开关的高度；标题栏那一行只有 24 的位置' },
+        { f: 'radius', k: '圆角', unit: 'px', min: 4, max: 14, step: 1, def: 8, desc: '轨道圆角；滑块比它小一圈，才同心' },
+        { f: 'inset', k: '内边距', unit: 'px', min: 1, max: 6, step: 1, def: 2, desc: '滑块与轨道边缘之间的空隙' },
+        { f: 'stretch', k: '拉伸', unit: '%', min: 0, max: 160, step: 5, def: 100, desc: '换项时滑块先横跨新旧两格再收回；0 = 纯平移' },
+        { f: 'squash', k: '回弹', unit: 'px', min: 0, max: 8, step: 1, def: 3, desc: '滑块末端越过目标格再弹回来的距离' },
+        { f: 'speed', k: '速度', unit: '×', min: 0.25, max: 2, step: 0.05, def: 1, desc: '整体快慢，1 是标准速度' }
+      ]
+    },
+    mark: {
+      title: '状态标记',
+      desc: '标题栏那颗查询图标：静止是整圈，查询中转成一道弧，完成画对勾',
+      items: [
+        { f: 'size', k: '尺寸', unit: 'px', min: 14, max: 20, step: 1, def: 18, desc: '圆的外径；按钮本身只有 24px' },
+        { f: 'strokeWidth', k: '线宽', unit: 'px', min: 1, max: 3, step: 0.1, def: 2, desc: '圆与对勾的线宽' },
+        { f: 'dashes', k: '分段数', unit: '段', min: 1, max: 16, step: 1, def: 1, desc: '1 = 整圈（项目取这个，见（1.12.16）的决定）；调大变成刻度圈' },
+        { f: 'arcLength', k: '弧长', unit: '', min: 0.2, max: 0.9, step: 0.01, def: 0.68, desc: '查询中那道弧占整圈的比例' },
+        { f: 'spinDuration', k: '转速', unit: 'ms', min: 400, max: 2000, step: 50, def: 1100, desc: '转一圈的时长' },
+        { f: 'drawDuration', k: '描线时长', unit: 'ms', min: 80, max: 600, step: 10, def: 240, desc: '完成 / 出错时对勾或叉画出来的时长' },
+        { f: 'fillOpacity', k: '圈内底色', unit: '', min: 0, max: 0.2, step: 0.01, def: 0.06, desc: '完成时圈里的那层淡色底' }
+      ]
+    }
+  };
+
+  /** 出厂值：从 UI_PARAMS 的 def 推，不另抄一份 */
+  const DEFAULT_UI = {};
+  Object.keys(UI_PARAMS).forEach(part => {
+    const o = {};
+    UI_PARAMS[part].items.forEach(it => { o[it.f] = it.def; });
+    DEFAULT_UI[part] = o;
+  });
+
+  /**
+   * 界面参数归一化：坏值回落默认、越界夹回区间、按 step 对齐。
+   * 为什么要对齐 step：滑杆只能给到刻度，手工改配置却可能给 27.3px——
+   * 不清掉这个小尾巴，面板会为了半个像素去算一次布局。
+   */
+  /** 步长暗示的小数位数：0.005 → 3，0.01 → 2，1 → 0 */
+  function uiStepDec(step) {
+    const t = String(step == null ? 1 : step);
+    const i = t.indexOf('.');
+    return i < 0 ? 0 : t.length - i - 1;
+  }
+
+  function normUi(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const out = {};
+    Object.keys(UI_PARAMS).forEach(part => {
+      const s = src[part] && typeof src[part] === 'object' ? src[part] : {};
+      const o = {};
+      UI_PARAMS[part].items.forEach(it => {
+        const v0 = s[it.f];
+        if (it.kind === 'bool') { o[it.f] = v0 !== false; return; }
+        let v = Number(v0);
+        if (!Number.isFinite(v)) v = it.def;
+        v = Math.max(it.min, Math.min(it.max, v));
+        if (it.step) v = Math.round(v / it.step) * it.step;
+        /* 取整到**步长的位数**，不是一律两位。
+           踩过：按下缩放的步长是 0.005，按两位取整把 0.965 变成 0.97——
+           滑杆的刻度与存下来的值从此对不上，往回调一格读数不动，
+           看着像"滑杆坏了"。（settings.js 里 fmtV 的 stepDec 是同一个道理。） */
+        o[it.f] = Number(v.toFixed(uiStepDec(it.step)));
+      });
+      out[part] = o;
+    });
+    return out;
+  }
+
   /**
    * 段落标题的旧名 → 新名（「每日王总数据」→「每日主官数据」）。
    *
@@ -360,6 +477,10 @@
        4 起那个标签默认写全（2026年11月14日），与统计报告条目段的写法一致。
        小于它的配置在读到时就地升级一次，升完写上它，之后不再碰——
        否则用户哪天主动插入「整段成文」标签，下次保存又被换掉。 */
+    /* 界面手感（1.12.16）：设置页分类树、导出菜单、长按按钮、日 / 周开关、
+       查询图标各自的几个参数。默认值在 UI_PARAMS 里按项目实际取过
+       （560px 宽的面板、4px 刻度），不是网页示例那套深色大控件的数字。 */
+    ui: DEFAULT_UI,
     tplVer: 4
   };
 
@@ -723,6 +844,9 @@
     cfg.rememberPos = cfg.rememberPos !== false;
     cfg.siteFabSelectors = String(cfg.siteFabSelectors || '').trim().slice(0, 600);
     cfg.focusFont = Math.max(12, Math.min(22, Number(cfg.focusFont) || DEFAULT_CFG.focusFont));
+    /* 界面参数：老配置没有这一个键，normUi 会给整份默认值；
+       半个 ui（只改过导航）也补齐，缺的那几项一样落回默认。 */
+    cfg.ui = normUi(cfg.ui);
 
     /* ── 人数：老句子拆成数字（1.8.0） ──────────────────────
        只在"新键还空着"时填，避免把用户已经填过的新数覆盖掉
@@ -1022,6 +1146,7 @@
   Object.assign(HT, {
     META, NSEG, MAX_TPL, MAX_GROUPS, AUTO_KEYS, DEFAULT_TEMPLATES, DEFAULT_WEEK_TEMPLATES,
     DEFAULT_GROUPS, DEFAULT_PLANS, DEFAULT_CFG, DEFAULT_PROFILE,
+    UI_PARAMS, DEFAULT_UI, normUi,
     CAS_FIRE_YOY_TEXT,
     normAnchor, normBaseAt, normalizeCfg, normalizeSegments, normTemplates, blocksToText, exportColsOf,
     normGroupName, normGroups, normPlans, planGroups, tplsAll, setsOf,

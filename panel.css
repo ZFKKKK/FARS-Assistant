@@ -226,6 +226,36 @@
   --ht-r-md: 12px;
   --ht-r-pill: 999px;
 
+  /* ── 界面手感（1.12.16）────────────────────────────────
+     五颗控件的默认几何。真值在 cfg.ui（见 config.js 的 UI_PARAMS），
+     uikit.js 的 applyUi / applyNav 会把这些变量覆盖到面板与设置页上；
+     这里写的是"JS 还没跑"那一瞬的兜底，数值与新装的默认值一致。
+     为什么不把默认值只写在这里：它们是**用户可改的**，写两处就会漂。 */
+  --ui-menu-r: 10px;
+  --ui-menu-w: 200px;
+  --ui-menu-row: 40px;
+  --ui-menu-glide: 170ms;
+  --ui-menu-pop: 180ms;
+  --ui-seg-h: 24px;
+  --ui-seg-r: 8px;
+  --ui-seg-in: 2px;
+  --ui-seg-stretch: 100;
+  --ui-seg-squash: 3px;
+  --ui-seg-speed: 1;
+  --ui-mark-size: 18px;
+  --ui-mark-sw: 2;
+  --ui-mark-spin: 1100ms;
+  --ui-mark-draw: 240ms;
+  --stn-row: 28px;
+  --stn-trunk: 12px;
+  --stn-r: 8px;
+  --stn-lw: 1.5px;
+  --stn-fs: 12px;
+  --hold-r: 7px;
+  --hold-scale: .965;
+  --hold-amp: 4px;
+  --hold-release: 180ms;
+
   /* ── 内边距（容器级统一口径）──────────────────────────
      四个数字对应四层容器，别处不要再写 padding 裸值：
        面板/浮层外沿 16 · 卡片与成组区块 16（与面板同宽，左右才对齐）
@@ -465,41 +495,77 @@
    "统一按钮"就无从谈起；一个绕圈箭头比"生成"更直接地说明这是重新取数。 */
 .ht-ico.ht-gen { color: var(--ht-ac); }
 .ht-ico.ht-gen:hover { background: var(--ht-ac-w); color: var(--ht-ac-d); }
-.ht-ico.ht-gen svg { width: 15px; height: 15px; stroke-width: 2; }
-/* 查询：一个环。**静止是整圈实蓝，查询中缺口从整圈里抽出来、接着转起来**。
-   轨道（.tr）是同一个强调色的 18%，只在转起来的那一刻从缺口里露出来当参照。
-   静止不做成缺口的理由：没查询之前它什么都不代表，缺一块会被读成
-   "缺了一个口 / 加载到一半"；一个完整的圆才是"这里是查询"。
-   （1.12.13）之前静止时画放大镜、查询中整颗换成 border 环：切换那一刻按钮上
-   的东西整个被换掉，视线得重新找一次；现在只当它"从停着变成转着"。
+/* 查询图标（status mark，1.12.16）：一个圈 + 一道弧 + 一个对勾 / 叉，四态同形。
+   静止是**整圈实蓝**——没查询之前它什么都不代表，缺口会被读成"加载到一半"；
+   查询中圈暗下去、弧亮起来转；出稿画对勾（绿）；出错画叉（红）。
+   形状不换、DOM 不换，只切 data-mark：视线不必在点击那一刻重新找一次。
+   （1.12.13 之前静止画放大镜、查询中整颗换成 border 环，那是"换了个图标"。）
 
-   为什么要转：一次查询要十几秒，这段时间按钮被置灰（is-off）且不画任何进度，
-   屏幕上只剩标题栏那条细进度线——人在按钮上点了却看不到手上那个东西在动，
-   就会再点一次。转圈是"我收到了"最省地方的表达，也不跟进度线抢戏。 */
-.ht-ico.ht-gen .ht-ring { width: 15px; height: 15px; stroke-width: 2.2; }
-.ht-ico.ht-gen .ht-ring circle { fill: none; stroke: var(--ht-ac); }
-.ht-ico.ht-gen .ht-ring .tr { opacity: .18; }
-/* 旋转中心是画布中心，不是元素默认的左上角。
-   静止时 dasharray 是整圈（52.8 0 = 周长，缺口 0），查询中变成 1/4 圈缺口：
-   两个值都是"两段长度"，浏览器可以逐值插值，所以是**缺口从整圈里长出来**，
-   不是换了一个图标。转完冷却结束再插值回去，还是那个满圈。 */
-.ht-ico.ht-gen .ht-ring .ar {
-  transform-origin: 12px 12px;
-  stroke-dasharray: 52.8 0;
-  transition: stroke-dasharray var(--ht-d-content) var(--ht-e-out);
+   几何（半径、分段、弧长）由 uikit.js 的 markSvg 算，线宽走变量——
+   圆的半径要把线宽扣掉，CSS 算不了；但线宽本身必须是 CSS 能改的，
+   否则调一次线宽就得重画 SVG 之外还得同步一处写死的属性。 */
+.ht-ico.ht-gen .ht-mark {
+  width: var(--ui-mark-size);
+  height: var(--ui-mark-size);
+  overflow: visible;
 }
-.ht-ico.ht-gen.is-busy .ht-ring .ar {
-  stroke-dasharray: 13.2 39.6;
-  animation: ht-spin var(--ht-d-spin) linear infinite;
+.ht-ico.ht-gen .ht-mark circle,
+.ht-ico.ht-gen .ht-mark path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--ui-mark-sw);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* 圈里的淡色底：完成时铺一层，让"已完成"有块面而不只是一道线 */
+.ht-ico.ht-gen .mk-wash { fill: currentColor; stroke: none; opacity: 0; transition: opacity var(--ht-d-tap) ease; }
+.ht-ico.ht-gen .mk-ring { transition: opacity var(--ht-d-tap) ease; }
+/* 弧：静止不画（整圈已经说明一切），查询中出现并转 */
+.ht-ico.ht-gen .mk-arc {
+  opacity: 0;
+  transform-origin: 12px 12px;
+  transition: opacity var(--ht-d-tap) ease;
+}
+/* 对勾与叉：pathLength=1，所以 dasharray/offset 都用 0..1 这两个数，
+   不必量真实路径长度。描线时长走 --ui-mark-draw。 */
+.ht-ico.ht-gen .mk-ck,
+.ht-ico.ht-gen .mk-x {
+  opacity: 0;
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 1;
+}
+.ht-ico.ht-gen[data-mark="run"] .mk-ring { opacity: .18; }
+.ht-ico.ht-gen[data-mark="run"] .mk-arc {
+  opacity: 1;
+  animation: ht-spin var(--ui-mark-spin) linear infinite;
+}
+.ht-ico.ht-gen[data-mark="done"] { color: var(--ht-ok); }
+.ht-ico.ht-gen[data-mark="done"]:hover { background: var(--ht-ok-w); color: var(--ht-ok-700); }
+.ht-ico.ht-gen[data-mark="done"] .mk-wash { opacity: 1; }
+.ht-ico.ht-gen[data-mark="done"] .mk-ck {
+  opacity: 1;
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset var(--ui-mark-draw) var(--ht-e-out),
+    opacity var(--ht-d-press) ease;
+}
+.ht-ico.ht-gen[data-mark="bad"] { color: var(--ht-ba); }
+.ht-ico.ht-gen[data-mark="bad"]:hover { background: var(--ht-ba-w); color: var(--ht-ba-700); }
+.ht-ico.ht-gen[data-mark="bad"] .mk-x {
+  opacity: 1;
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset var(--ui-mark-draw) var(--ht-e-out),
+    opacity var(--ht-d-press) ease;
 }
 @keyframes ht-spin {
   to { transform: rotate(360deg); }
 }
-/* 系统偏好"减少动态效果"时不转：缺口还是抽出来了（这是状态，不是动画），
+/* 系统偏好"减少动态效果"时不转：弧还是亮着的（这是状态，不是动画），
    只是不转，仍然看得出"这一颗在忙"，而不是完全没反馈。 */
 @media (prefers-reduced-motion: reduce) {
-  .ht-ico.ht-gen .ht-ring .ar { transition: none; }
-  .ht-ico.ht-gen.is-busy .ht-ring .ar { animation: none; }
+  .ht-ico.ht-gen .mk-arc { transition: none; }
+  .ht-ico.ht-gen[data-mark="run"] .mk-arc { animation: none; }
+  .ht-ico.ht-gen .mk-ck,
+  .ht-ico.ht-gen .mk-x { transition: none; }
 }
 /* 取数中与冷却期都只是"置灰"，按钮自己不画任何进度——
    避免和标题栏那条进度线抢戏，也避免看起来像另一个加载指示器 */
@@ -591,38 +657,67 @@
 .ht-ico.is-off:active { transform: none; }
 .ht-ico.on { background: var(--ht-ac-w); color: var(--ht-ac-d); }
 
-/* ── 导出菜单 ────────────────────────────────────────────
+/* ── 导出菜单（glide select，1.12.16）──────────────────────
    两份表共用一个 ⇩，点开选一份。菜单右缘与按钮右缘对齐、往左铺：
    往右铺会盖住标题与状态字。阴影只加一层浅的——面板本身已有投影，
    这里再来一层重的，两层叠在暗色页面上会糊成一圈脏边。
-   定位由 panel.js 现算（右缘与上沿都按按钮 rect），这里只管长相。 */
+   定位由 panel.js 现算（右缘与上沿都按按钮 rect），这里只管长相。
+
+   1.12.16 换的是"选择框"那一半：菜单从图标所在的角长出来（transform-origin
+   在右上角），指针移到哪一行，底下的高亮块就滑到哪一行；指针离开时回到
+   上一次停的那行。标题栏本身不动——还是那颗 ⇩，只借了选择框的展开与高亮。
+   宽度 / 行高 / 两个时长都是设置页「界面 · 导出菜单」里的参数。 */
 .ht-menu {
   position: absolute;
   z-index: 30;
-  min-width: 196px;
+  /* 宽度参数就是**看得见的那条边**：不给 border-box 时 200 会变成 200 + 内边距
+     + 两条 1px 边 = 209，滑到 200 的人会发现菜单还是宽了一截。 */
+  box-sizing: border-box;
+  min-width: var(--ui-menu-w);
   padding: var(--ht-s1);
   border: 1px solid var(--ht-line);
-  border-radius: var(--ht-r-md);
+  border-radius: var(--ui-menu-r);
   background: var(--ht-bg-1);
   box-shadow: 0 8px 22px rgb(0 0 0 / .13), 0 2px 5px rgb(0 0 0 / .05);
-  animation: ht-menu-in var(--ht-d-exit) var(--ht-e-out) both;
+  /* 从右上角长出来：那个角就是 ⇩ 所在的位置，视觉上"菜单是从按钮里出来的" */
+  transform-origin: 100% 0;
+  animation: ht-menu-in var(--ui-menu-pop) var(--ht-e-out) both;
 }
 @keyframes ht-menu-in {
-  from { opacity: 0; transform: translateY(-4px) scale(.98); }
+  from { opacity: 0; transform: translateY(-4px) scale(.92); }
   to { opacity: 1; transform: none; }
 }
+/* 高亮块：一行高的圆角块，位置由 uikit.js 的 mountGlide 摆放。
+   它铺在按钮下面（z-index 0），按钮自身透明——文字压在块上，不重画。 */
+.ht-glide {
+  position: absolute;
+  left: var(--ht-s1);
+  right: var(--ht-s1);
+  top: 0;
+  height: 0;
+  border-radius: calc(var(--ui-menu-r) - var(--ht-nudge));
+  background: var(--ht-bg-2);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--ht-d-press) ease;
+}
+.ht-glide.is-on { opacity: 1; }
 .ht-menu button {
+  position: relative;
+  z-index: 1;
   display: block;
   width: 100%;
-  padding: var(--ht-s1) var(--ht-s2);
+  height: var(--ui-menu-row);
+  padding: 0 var(--ht-s2);
   border: 0;
-  border-radius: var(--ht-r-xs);
+  border-radius: calc(var(--ui-menu-r) - var(--ht-nudge));
   background: transparent;
   color: var(--ht-ink-1);
   font: var(--ht-w-med) var(--ht-t3)/var(--ht-lh-snug) var(--ht-font);
   text-align: left;
   cursor: pointer;
 }
+/* 行是固定高度：高亮块要能准确地停在行上，行高就不能被内容撑。 */
 .ht-menu button span { display: block; }
 .ht-menu button b {
   display: block;
@@ -630,7 +725,7 @@
   font: var(--ht-w-reg) var(--ht-t2)/var(--ht-lh-snug) var(--ht-font);
   color: var(--ht-ink-3);
 }
-.ht-menu button:hover { background: var(--ht-bg-2); }
+.ht-menu button:hover { background: transparent; }
 .ht-menu button:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px rgb(var(--ht-brand-rgb) / .4);
@@ -765,14 +860,55 @@
    不带「统计周期」四个字：标题栏没有第二行给它，而日／周本身已经说明了维度。
    （1.12.11）从两字压成单字：宽度从 84 省到 52，省下来的位置给读数放完整日期。
    单字之后按键只剩 18px 宽，所以高度放宽（上下 3px）并给 22px 最小宽度——
-   一颗 16×18 的按钮按起来是在赌手感。 */
-.ht-per { padding: 1px; gap: 2px; }
-.ht-per button {
-  min-width: 22px;
-  padding: var(--ht-s1);
-  font-size: var(--ht-t1);
-  line-height: 16px;
+   一颗 16×18 的按钮按起来是在赌手感。
+
+   （1.12.16）换成分段滑块（rubber segment）：两颗按钮底下有一块会滑的底，
+   换项时它先横跨新旧两格、末端越过一点再弹回。为什么值得：这两颗按钮切的是
+   整份简报方案，按下去要重取一份稿子；底块滑过去比高亮"跳"过去更能说明
+   "换的是同一件事的另一边"，也让这 30 秒的等待有一帧可信的反馈。
+   滑块由 uikit.js 的 glideThumb 摆放；几何全走变量（高度 / 圆角 / 内边距），
+   在设置页「界面 · 分段开关」里调。 */
+.ht-per {
+  position: relative;
+  height: var(--ui-seg-h);
+  padding: var(--ui-seg-in);
+  gap: var(--ht-nudge);
+  box-sizing: border-box;
+  border-radius: var(--ui-seg-r);
 }
+.ht-per button {
+  position: relative;
+  z-index: 1;
+  min-width: 24px;
+  height: 100%;
+  padding: 0 var(--ht-s1);
+  font-size: var(--ht-t1);
+  line-height: 1;
+  border-radius: calc(var(--ui-seg-r) - var(--ui-seg-in));
+  background: transparent;
+  color: var(--ht-ink-3);
+  transition: color var(--ht-d-tap) var(--ht-e-out);
+}
+/* 选中态只是"字更深"：底由滑块负责，按钮自己再涂一层就成了两层白 */
+.ht-per button.on {
+  background: transparent;
+  box-shadow: none;
+  color: var(--ht-ink-1);
+  font-weight: var(--ht-w-bold);
+}
+.ht-thumb {
+  position: absolute;
+  z-index: 0;
+  left: 0;
+  top: 0;
+  border-radius: calc(var(--ui-seg-r) - var(--ui-seg-in));
+  background: var(--ht-bg-0);
+  box-shadow: var(--ht-e1), 0 0 0 1px rgb(var(--ht-line-rgb) / .22);
+  pointer-events: none;
+  /* 首次贴位之前先不显形：一帧的白块从左边缘滑进来，看着像画错了 */
+  opacity: 0;
+}
+.ht-thumb.is-placed { opacity: 1; }
 
 /* ── 票据小尾巴（挂在标题栏状态字后面）─────────────────────
    只在"票还剩不到五分钟"时出现三个字（`剩 4 分`），平时这个位置是空的，
@@ -2087,26 +2223,181 @@
 }
 
 .st-view { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+/* 设置页：左分类树 + 右内容（1.12.16）。
+   为什么不再是一条长表单：模板四页 + 界面三十行 + 维护四块，
+   一屏滚到底要滚七八屏，找一项只能靠记位置。分类树把"找"变成"点两下"，
+   而且不在看的组能收起来——收起来之后一屏就看完了。
+   滚动交给 .st-panes：树固定，只有右边这一列在滚（树的折叠与高亮
+   不该跟着内容一起滚走）。 */
 .st-body {
   flex: 1;
   min-height: 0;
+  display: flex;
+  overflow: hidden;
+  padding: 0;
+}
+.st-nav {
+  /* 树宽 132：最长的分类名是四个字（「简报方案」），12px 下 48px，
+     加上主干缩进与右余量，132 够用且不挤内容列。 */
+  flex: 0 0 132px;
+  width: 132px;
+  padding: var(--ht-s2) var(--ht-s1) var(--ht-s3) var(--ht-s2);
   overflow: auto;
   overscroll-behavior: contain;
-  padding: var(--ht-s2) var(--ht-pad-panel);
+}
+.st-panes {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--ht-s2) var(--ht-pad-panel) var(--ht-s4) var(--ht-s3);
   /* 滚动条永远占位：不占的话"内容长到要滚"的那一刻，所有行会整体左移 8px，
      而页脚不动——两条右边缘就错开了。这是"框体没对齐"最实在的一条。 */
   scrollbar-gutter: stable;
 }
-/* 细一点、浅一点：8px 是给 --ht-sb 用的确定值，改这里要同时改那个令牌 */
-.st-body::-webkit-scrollbar { width: var(--ht-sb); }
-.st-body::-webkit-scrollbar-track { background: transparent; }
-.st-body::-webkit-scrollbar-thumb {
+.st-nav::-webkit-scrollbar,
+.st-panes::-webkit-scrollbar { width: var(--ht-sb); }
+.st-nav::-webkit-scrollbar-track,
+.st-panes::-webkit-scrollbar-track { background: transparent; }
+.st-nav::-webkit-scrollbar-thumb,
+.st-panes::-webkit-scrollbar-thumb {
   border: 2px solid transparent;
   border-radius: var(--ht-r-pill);
   background: var(--ht-gray-300);
   background-clip: padding-box;
 }
-.st-body:hover::-webkit-scrollbar-thumb { background: var(--ht-gray-400); background-clip: padding-box; }
+.st-nav:hover::-webkit-scrollbar-thumb,
+.st-panes:hover::-webkit-scrollbar-thumb { background: var(--ht-gray-400); background-clip: padding-box; }
+/* 一页：与旧版的 .st-sec 同一套层次（组标题 / 分节 / 行标签），
+   只是"相邻节之间画分隔线"那条不再需要——一屏只有一页。
+   选择器带 .st-sec 是为了压过下面 .st-sec 的 padding（同一个文件里后写的赢）。 */
+.st-pane.st-sec { padding: var(--ht-s2) 0 var(--ht-s4); }
+.st-pane[hidden] { display: none; }   /* display:flex/block 会盖掉 UA 的 [hidden] */
+
+/* ── 分类树（branched menu）───────────────────────────────
+   主干是一条竖线，分支从主干折一个圆角伸到分类名。三个几何参数全走变量：
+     --stn-row    行高        --stn-trunk  主干 x 坐标
+     --stn-r      转折圆角    --stn-lw     线宽
+   分支的竖段每行只画"从行顶到行中"，下一行接着画——于是连续几行的竖段
+   拼成一条不间断的主干，最后一行自然停在自己的中点。这样不需要知道
+   "一共有几行"，也不需要给最后一行单独补样式。 */
+/* 缩进 = 主干 + 分支弧的宽度 + 4px 空隙：
+   分支端点的小圆点占 5px，字从它右边再退 4px 才开始，读起来才不是"点贴着字"。 */
+.st-nav { --stn-indent: calc(var(--stn-trunk) + 18px); }
+.st-tree, .stn-kids { list-style: none; margin: 0; padding: 0; }
+/* 类名要一个字母都不差：写成 .st-kids 时不匹配，li 会退回浏览器的 circle 标记，
+   每一行左边多出一个 40px 宽的「○」并把整棵子树右移——页面上看着像"缩进两级"，
+   而所有判据（元素在不在、点得到点不到）全都是绿的。 */
+.stn { position: relative; }
+/* 折叠：0fr → 1fr 的网格行高过渡，比 max-height 猜一个数稳 */
+.stn-fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--ht-d-tap) var(--ht-e-out);
+}
+.stn[data-open="1"] > .stn-fold { grid-template-rows: 1fr; }
+.stn-fold > .stn-kids { overflow: hidden; min-height: 0; }
+
+.stn-hd {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: var(--stn-row);
+  padding: 0 var(--ht-s1) 0 calc(var(--stn-trunk) + var(--ht-s2));
+  border: 0;
+  border-radius: var(--ht-r-sm);
+  background: transparent;
+  color: var(--ht-ink-2);
+  font: var(--ht-w-med) var(--stn-fs)/1 var(--ht-font);
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.stn-hd:hover { background: var(--ht-bg-1); color: var(--ht-ink-1); }
+.stn-hd:focus-visible { outline: 2px solid var(--ht-ac); outline-offset: -2px; }
+/* 分组节点的小圆点：落在主干上，标出"这一枝从这里出去" */
+.stn-dot {
+  position: absolute;
+  left: calc(var(--stn-trunk) - 2.5px);
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  /* 负的居中偏移走 transform：间距刻度里没有负值，写 -2.5px 会把人带偏 */
+  transform: translateY(-50%);
+  border-radius: 50%;
+  background: var(--ht-gray-400);
+}
+.stn[data-open="1"] .stn-dot { background: var(--ht-ink-3); }
+/* 展开 / 收起的箭头：一条折线，转 90° 就是另一个方向 */
+.stn-ar {
+  margin-left: auto;
+  width: 5px;
+  height: 5px;
+  margin-right: var(--ht-nudge);
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  opacity: .55;
+  transform: rotate(45deg) translate(-1px, -1px);
+  transition: transform var(--ht-d-tap) var(--ht-e-out);
+}
+.stn[data-open="1"] .stn-ar { transform: rotate(-135deg) translate(-1px, -1px); }
+/* 单页分组（面板 / 站点 / 导出）没有子项，不带圆点与箭头 */
+.stn-stem .stn-hd { color: var(--ht-ink-2); }
+.stn-stem .stn-hd.is-on { color: var(--ht-ac-d); background: var(--ht-bg-1); }
+
+.stn-i {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: var(--stn-row);
+  padding: 0 var(--ht-s1) 0 calc(var(--stn-indent) + var(--ht-nudge));
+  border: 0;
+  border-radius: var(--ht-r-sm);
+  background: transparent;
+  color: var(--ht-ink-3);
+  font: var(--ht-w-reg) var(--stn-fs)/1 var(--ht-font);
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stn-i:hover { background: var(--ht-bg-1); color: var(--ht-ink-1); }
+.stn-i:focus-visible { outline: 2px solid var(--ht-ac); outline-offset: -2px; }
+/* 分支：竖段从行顶到行中，圆角折向右边；颜色平时是分隔线，选中时整段变强调色 */
+.stn-br {
+  position: absolute;
+  left: var(--stn-trunk);
+  top: 0;
+  width: 11px;
+  height: 50%;
+  box-sizing: border-box;
+  border-left: var(--stn-lw) solid var(--ht-line);
+  border-bottom: var(--stn-lw) solid var(--ht-line);
+  border-bottom-left-radius: var(--stn-r);
+  pointer-events: none;
+}
+/* 选中：分支变强调色 + 端点一个 5px 的圆点 + 字重提一档。
+   三样一起改，是因为只改颜色时，12px 的灰字与灰线在小面板上仍分不出"我在哪儿"。 */
+.stn-i.is-on { color: var(--ht-ac-d); background: var(--ht-bg-1); font-weight: var(--ht-w-med); }
+.stn-i.is-on .stn-br { border-color: var(--ht-ac); }
+.stn-i.is-on::after {
+  content: '';
+  position: absolute;
+  left: calc(var(--stn-trunk) + 11px);
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  /* 负的居中偏移走 transform：间距刻度里没有负值，写 -2.5px 会把人带偏 */
+  transform: translateY(-50%);
+  border-radius: 50%;
+  background: var(--ht-ac);
+}
+/* 窄视口（面板按 vw 收窄时）：树再让 20px 出来，内容列不至于只剩一列数字 */
+@media (max-width: 560px) {
+  .st-nav { flex-basis: 112px; width: 112px; }
+}
 /* 三级层次，靠"字号 × 字重 × 颜色"三样一起拉，不靠再加装饰：
      组标题   13px / 粗 / 主色      —— 这一大块管什么
      分节标题 11px / 粗 / 弱色      —— 同一块里的两件事
@@ -2118,7 +2409,7 @@
    不是靠再加一条线。原来组间也是 16px，与组内三段留白同宽，
    读下来七个组像一长串等距的行。分隔线留着——面板只有 392px 宽、
    一行接一行，纯留白分不干净，但线只负责收边，分组的活交给间距。 */
-.st-sec + .st-sec {
+.st-sec + .st-sec:not(.st-pane) {
   box-shadow: inset 0 1px 0 var(--ht-line);
   padding-top: var(--ht-s4);
 }
@@ -2202,6 +2493,96 @@
   font-size: var(--ht-t2);
   color: var(--ht-ink-4);
 }
+
+/* ── 滑杆（界面手感那一页，1.12.16）───────────────────────
+   这一页的每一项都是"稍微大一点 / 慢一点"，让人手打 27.3 既没意义
+   也没法试。滑杆给的是能立刻看见的那一档，右边那个读数只是把当前刻度念出来。
+   accent-color 用的是浏览器自带的滑杆绘制——它有原生手感（拖动、键盘、
+   触摸），自己画一条反而要在三个平台各调一遍。 */
+.st-rngv { flex: 1; gap: var(--ht-s2); min-width: 0; }
+.st-rng {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 20px;
+  margin: 0;
+  background: transparent;
+  accent-color: var(--ht-ac);
+  cursor: pointer;
+}
+.st-rng:focus-visible {
+  outline: none;
+  border-radius: var(--ht-r-xs);
+  box-shadow: 0 0 0 2px rgb(var(--ht-brand-rgb) / .35);
+}
+/* 读数固定 46px：数字宽度不一样（24 / 0.965 / 1100），不钉死的话
+   右边那条竖线会随拖动一抖一抖地跳。 */
+.st-rv {
+  flex: 0 0 46px;
+  text-align: right;
+  font: var(--ht-w-med) var(--ht-t2)/1 var(--ht-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--ht-ink-2);
+}
+
+/* ── 长按按钮（hold button，1.12.16）──────────────────────
+   按住 → 液面从左往右推满（holdTime）→ 执行一次；松手 → 按 releaseTime 退回。
+   为什么不用"点一下 + confirm 弹框"：恢复默认一步清掉模板、区县与全部偏好，
+   没有撤销。弹框的确认可以闭着眼连点两下过去，按住不放不行。
+   液面宽度走 --hold-p（0..1，由 uikit.js 逐帧写），回弹时才给它 transition——
+   按住期间必须逐帧、不能有缓动，否则液面会"追不上"手。 */
+.st-hold {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--hold-r);
+  /* 液面只在按钮内部涨，圆角由按钮裁出来 */
+  transform-origin: center;
+  transition: transform var(--ht-d-tap) var(--ht-e-out),
+    background-color var(--ht-d-tap) ease,
+    color var(--ht-d-tap) ease;
+}
+.st-hold:hover { background: var(--ht-bg-3); }
+.st-hold:active { transform: none; }   /* 缩放交给 is-holding，别叠两层 */
+.st-hold.is-holding { transform: scale(var(--hold-scale)); }
+.st-hold-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: calc(var(--hold-p, 0) * 100%);
+  border-radius: inherit;
+  /* 不可撤销的动作：液面取警示色的浅底，不是品牌蓝——蓝在这里像"正在进行" */
+  background: var(--ht-ba-w);
+  pointer-events: none;
+}
+/* 液面前沿那道起伏：一个竖着的椭圆贴在填充右缘。做 8px 宽就够——
+   按钮只有 26px 高，画真的正弦波在这个尺寸下只是一圈毛边。
+
+   它只在按住 / 回弹时存在。p=0 时填充宽 0，这个椭圆就贴在按钮**左缘**上：
+   一半被 overflow 裁掉，剩下 2px 的浅粉竖条，看着像按钮边上一道划痕
+   （4 倍截图里很明显，1 倍几乎看不出）。 */
+.st-hold-fill::after {
+  content: '';
+  display: none;
+  position: absolute;
+  right: calc(var(--hold-amp) * -.5);
+  top: 0;
+  bottom: 0;
+  width: var(--hold-amp);
+  border-radius: 50%;
+  background: inherit;
+}
+.st-hold.is-holding .st-hold-fill::after,
+.st-hold.is-releasing .st-hold-fill::after { display: block; }
+.st-hold.no-wave .st-hold-fill::after { display: none; }
+.st-hold-t { position: relative; z-index: 1; }
+.st-hold.is-releasing .st-hold-fill {
+  transition: width var(--hold-release) var(--ht-e-in);
+}
+.st-hold.is-holding .st-hold-fill { transition: none; }
+.st-hold.is-done { background: var(--ht-ok-w); }
+.st-hold.is-done .st-hold-t { color: var(--ht-ok-700); }
+.st-hold.is-done .st-hold-fill { background: transparent; }
+.st-hold:focus-visible { outline: 2px solid var(--ht-ac); outline-offset: 2px; }
 
 /* 一行塞两个数字框 + 一颗按钮 + 两个字：400 宽的面板里 66px 装不下，
    这一行单独收窄。必须写 flex 的 0 0——只给 width 的话，flex 容器空间不够时

@@ -30,6 +30,7 @@ const CORE = [
 const UI = [
   'src/ui/geom.js',              // 面板落位的几何口径；panel.js 依赖，必须最先
   'src/ui/dom.js',               // 令牌与 DOM 小工具（原 tokens+dom）
+  'src/ui/uikit.js',             // 五颗控件的几何与动作：分类树 / 导出菜单 / 长按按钮 / 分段开关 / 查询图标
   'src/ui/feedback.js',          // 诊断文本与复制；panel 的错误按钮与设置页共用
   'src/ui/editor.js',            // 模板正文编辑器（列表 / 光标 / chip / 三级级联）
   'src/ui/sections.js',          // 段落列表 / 专注 / 折叠；panel.js 只留壳

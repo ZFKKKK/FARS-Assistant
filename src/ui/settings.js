@@ -81,9 +81,15 @@
          · 面板里的设置浮层把它挂到头部右上角（`opts.head`）——
            设置不是对话框，没必要为两颗按钮单占一条底栏；
          · 独立设置页没有那条头部，退回页脚。两条路用的是同一份 HTML，
-           `data-act` 也一样，所以点击分发只写一遍。 */
-    const BTN_RESET = '<button class="st-btn st-quiet" type="button" data-act="reset"' +
-      ' title="全部设置恢复默认">恢复默认</button>';
+           `data-act` 也一样，所以点击分发只写一遍。
+
+       恢复默认是**长按**（1.12.16）：它一步清掉模板、区县与所有偏好，没有撤销。
+       一颗普通按钮 + 一个 confirm 弹框，人闭着眼都能连点两下过去；
+       液面推满才触发，是这类动作更合适的确认方式（参数在「界面 · 长按按钮」）。
+       按钮上因此不再挂 data-act——否则一次普通点击就会走到 reset()。 */
+    const BTN_RESET = '<button class="st-btn st-quiet st-hold" type="button" data-hold="reset">' +
+      '<i class="st-hold-fill" aria-hidden="true"></i>' +
+      '<span class="st-hold-t">恢复默认</span></button>';
     const BTN_SAVE = '<button class="st-btn st-primary" type="button" data-act="save">保存</button>';
     const headActs = o.head || null;
     if (headActs) headActs.innerHTML = '<span class="st-msg" data-f="msg"></span>' + BTN_RESET + BTN_SAVE;
@@ -102,6 +108,156 @@
 
     const q = sel => root.querySelector(sel);
     const qa = sel => Array.from(root.querySelectorAll(sel));
+
+    /* ── 分类树与页（1.12.16）─────────────────────────────────
+       左边一棵树，右边一叠页。点叶子切页；点带子页的分组只折叠/展开——
+       两种行为刻意分开：想收起来的时候被顺手换了页，是最烦的一种"聪明"。
+
+       16 页一次性渲染、只切显隐，不按需重建：模板编辑器装在其中一页里，
+       重建会把正在编的段、光标一起丢掉（以前是整个设置页重画，靠 fill 再灌一遍，
+       那条路在纳入了编辑器状态之后就走不通了）。 */
+    const navBox = root.querySelector('[data-f="nav"]');
+    const paneBox = root.querySelector('[data-f="panes"]');
+    /* 首屏已经由 schema 画成「第一页 + 它所在的分组展开」，
+       这里只把当前页记下来，免得第一次 fill 时又切一遍（那会把编辑器的
+       入场动效重放一次）。 */
+    let curPane = (bodyBox && bodyBox.getAttribute('data-pane-cur')) || '';
+
+    /** 切到某一页：页、导航高亮、所在分组展开（手风琴：其余分组折起来） */
+    function showPane(key) {
+      if (!key || key === curPane) return;
+      curPane = key;
+      paneBox.querySelectorAll('.st-pane').forEach(p => {
+        const on = p.getAttribute('data-pane') === key;
+        p.classList.toggle('is-on', on);
+        p.hidden = !on;
+      });
+      navBox.querySelectorAll('[data-nav]').forEach(b => {
+        const on = b.getAttribute('data-nav') === key;
+        b.classList.toggle('is-on', on);
+        if (on) b.setAttribute('aria-current', 'page');
+        else b.removeAttribute('aria-current');
+      });
+      const sec = key.split('.')[0];
+      navBox.querySelectorAll('.stn').forEach(li => {
+        const hd = li.querySelector('[data-navsec]');
+        if (!hd) return;
+        const open = hd.getAttribute('data-navsec') === sec;
+        if (open) li.setAttribute('data-open', '1');
+        else li.removeAttribute('data-open');
+        hd.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+      bodyBox.setAttribute('data-pane-cur', key);
+      /* 换页从顶上开始读：停在上一页滚到一半的位置，人第一眼看到的是
+         "这页怎么从半截开始"。 */
+      paneBox.scrollTop = 0;
+    }
+
+    /** 只折叠 / 展开一个分组，不动当前页 */
+    function foldSec(id) {
+      const hd = navBox.querySelector('[data-navsec="' + id + '"]');
+      if (!hd) return;
+      const li = hd.parentNode;
+      const open = li.getAttribute('data-open') !== '1';
+      if (open) li.setAttribute('data-open', '1');
+      else li.removeAttribute('data-open');
+      hd.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+
+    /* ── 界面手感（1.12.16）───────────────────────────────────
+       这三十行是「怎么显示」，不是「稿子写什么」：滑杆只改界面，
+       改完立刻在面板上生效（标题栏就在设置浮层上面，看得见），
+       但**要保存才算数**——与其它设置项同一个约定。 */
+    /* 读数的小数位数由**步长**决定，不是一律两位。
+       踩过：按下缩放的步长是 0.005，一律按两位取整，0.965 被印成 0.97——
+       读数与滑杆对不上（往回调一格，读数不动），人会以为滑杆坏了。 */
+    const stepDec = s => {
+      const t = String(s);
+      const i = t.indexOf('.');
+      return i < 0 ? 0 : t.length - i - 1;
+    };
+    const fmtV = (v, r) => {
+      const n = Number(v);
+      if (!Number.isFinite(n)) return '—';
+      /* 末尾的零不印：小数位数已经由步长定死，剩下的零只是噪声
+         （1.00× 读作 1×、0.970× 读作 0.97×）。只削小数部分的零，
+         "900" 这种整数一位都不能动。 */
+      const s2 = n.toFixed(stepDec(r.step)).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+      return s2 + (r.unit || '');
+    };
+
+    function paintRv(r) {
+      const el = q(`[data-f="${r.f}"]`);
+      const b = q(`[data-rv="${r.f}"]`);
+      if (!el || !b) return;
+      b.textContent = fmtV(el.value, r);
+    }
+
+    /** 界面上的 ui 参数 → {part: {key: 值}}（只收画出来的那些） */
+    function uiFromDom() {
+      const out = {};
+      HT.SETTINGS.uiRows().forEach(r => {
+        const el = q(`[data-f="${r.f}"]`);
+        if (!el) return;
+        const v = r.t === 'switch' ? getSw(r.f) : Number(el.value);
+        (out[r.part] = out[r.part] || {})[r.key] = v;
+      });
+      return out;
+    }
+
+    /** 深一层合并：将来多一个 part 时，没画出来的那份也不能丢 */
+    function mergeUi(base, patch) {
+      const out = {};
+      Object.keys(base || {}).forEach(p => { out[p] = Object.assign({}, base[p]); });
+      Object.keys(patch || {}).forEach(p => { out[p] = Object.assign(out[p] || {}, patch[p]); });
+      return out;
+    }
+
+    /** 拖动滑杆时的即时预览：本页的分类树立刻变，面板那边交给 onUi */
+    function previewUi() {
+      const ui = HT.normUi(mergeUi(cfg.ui, uiFromDom()));
+      if (HT.applyNav) HT.applyNav(bodyBox, ui.nav);
+      if (typeof o.onUi === 'function') o.onUi(ui);
+    }
+
+    /** 长按按钮：把当前参数挂上去（改完滑杆回来再看，手感就是新的） */
+    /* 长按按钮的动作表：data-hold 上写的是动作名，文案与"做完"的文案都在这里，
+       不在按钮上各写一遍（三处文案不同步时，界面会先说"恢复默认"再说"已还原"）。 */
+    /** 打开文件选择框。导入是"整份覆盖"，所以它挂在长按按钮上（见 HOLD_ACT）。 */
+    function impPick() {
+      const f = q('[data-f="impFile"]');
+      if (!f) return;
+      f.value = '';
+      f.click();
+    }
+
+    const HOLD_ACT = {
+      reset: { label: '恢复默认', done: '已恢复', run: () => reset() },
+      tplReset: { label: '重置本组模板', done: '已重置', run: () => tplReset() },
+      syncRestore: { label: '还原', done: '已还原', run: () => syncRestore() },
+      imp: { label: '导入', done: '选文件', run: () => impPick() }
+    };
+
+    function wireHold() {
+      if (!HT.hold) return;
+      const u = (cfg.ui && cfg.ui.hold) || {};
+      /* 头部那两颗动作不在 host 里（由调用方提供，面板里挂在标题行右上角），
+         所以不能只扫 root —— 少了这一句，「恢复默认」画得出来、按住毫无反应，
+         而且不报任何错（1.12.16 实测踩到：holding 一直 false）。 */
+      const btns = qa('[data-hold]').concat(headActs ? Array.from(headActs.querySelectorAll('[data-hold]')) : []);
+      btns.forEach(b => {
+        const key = b.getAttribute('data-hold');
+        const a = HOLD_ACT[key];
+        if (!a) return;
+        HT.hold(b, {
+          holdTime: u.holdTime, radius: u.radius, pressScale: u.pressScale,
+          wave: u.wave, waveAmplitude: u.waveAmplitude,
+          releaseTime: u.releaseTime, resetAfter: u.resetAfter,
+          label: a.label, doneLabel: a.done,
+          onHold: a.run
+        });
+      });
+    }
 
     /* ── 读写控件 ───────────────────────────────────────── */
     function setSw(name, on) {
@@ -192,6 +348,8 @@
          进来就是本周的四个数，不必先点一下切换。 */
       planKey = cfg.period === 'week' ? 'week' : 'day';
       casShow(planKey);
+      /* 界面手感：滑杆初值 + 读数 + 长按参数（都由 cfg.ui 推） */
+      paintUi();
       /* 整份组列表留一份在内存里，编辑器只装当前这一组。
          为什么不是"编哪组就从 cfg 读哪组"：切走点几下、切回来再点保存时，
          另一组得原样交回去——每次都从 cfg 读，等于把上一次的改动扔掉。 */
@@ -220,6 +378,21 @@
         ed.load([]);
       }
       msg('');
+    }
+
+    /* 两段式确认：第一次点只"上膛"，四秒内再点一次才执行。
+
+       为什么不用 confirm()：面板是注入到别人页面里的，原生对话框一弹就把整个
+       页面卡住（连 Esc 都不归面板管），而且系统样式的框与整块面板的观感断层。
+       为什么不用长按：长按是给"一排里的某一颗"用的（恢复默认 / 还原 / 导入），
+       删除组是列表项上就地发生的一下，旁边没有一排可站。 */
+    let armed = { key: '', until: 0 };
+    function arm(key, hint) {
+      const now = Date.now();
+      const ok = armed.key === key && now < armed.until;
+      armed = ok ? { key: '', until: 0 } : { key, until: now + 4000 };
+      if (!ok) msg(hint);
+      return ok;
     }
 
     /** 提示条：一行字进正文，处置与错误码进悬停——这一行很窄，塞不下两句。 */
@@ -307,9 +480,10 @@
       await paintCloud();
     }
 
-    /** 还原被云端覆盖之前的本机那份（只留一层，用过就没了） */
+    /** 还原被云端覆盖之前的本机那份（只留一层，用过就没了）。
+     *  确认交给那颗长按按钮（1.12.16）：按住推满即是一次明确的"我要换回去"，
+     *  再叠一个 confirm 是同一句话问两遍。 */
     async function syncRestore() {
-      if (!confirm('把本机配置换回被云端覆盖之前的那一份？换完会传上云端，所有电脑都跟着变。')) return;
       msg('正在还原…');
       try {
         await HT.cloud.restorePrev();
@@ -564,6 +738,30 @@
        输入框是各自一个，切走的那套值就留在自己的框里，保存时一并收走。 */
     function casShow(k) {
       bodyBox.dataset.casset = k === 'week' ? 'week' : 'day';
+      paintCasSeg();
+    }
+
+    /** 伤亡那对「每日 / 每周」按钮的高亮：与 bodyBox 的 data-casset 同源 */
+    function paintCasSeg() {
+      const cur = bodyBox.dataset.casset === 'week' ? 'week' : 'day';
+      qa('[data-act="casSet"]').forEach(b => {
+        b.classList.toggle('on', b.getAttribute('data-set') === cur);
+      });
+    }
+
+    /** 界面手感那一组：滑杆初值、读数、分类树的预览、长按参数 */
+    function paintUi() {
+      HT.SETTINGS.uiRows().forEach(r => {
+        const v = cfg.ui && cfg.ui[r.part] ? cfg.ui[r.part][r.key] : undefined;
+        if (r.t === 'switch') { setSw(r.f, v !== false); return; }
+        const el = q(`[data-f="${r.f}"]`);
+        if (!el) return;
+        if (v != null) el.value = v;
+        paintRv(r);
+      });
+      if (HT.applyNav) HT.applyNav(bodyBox, cfg.ui && cfg.ui.nav);
+      wireHold();
+      paintCasSeg();
     }
 
     /* ── 收集并保存 ─────────────────────────────────────── */
@@ -617,6 +815,9 @@
       grpStash();
       const c = Object.assign({}, cfg, ov, {
         coreTowns: coreSel.join('、'),
+        /* 界面手感：嵌套一层，按 part + key 组装。
+           与 cfg.ui 深合并，将来多一个没画出来的 part 也不会被这份覆盖掉。 */
+        ui: mergeUi(cfg.ui, uiFromDom()),
         /* 方案：标题栏那颗日 / 周与这里的分段按钮切的是同一个键 */
         period: planKey,
         /* 不截断（见 editor.js 里 flush 的注释）：超长的段落由下面的 tooLong 拦下来，
@@ -710,8 +911,27 @@
         + why + '这一步已经改在你的模板里，再保存一次就不会提示。';
     }
 
+    /** 只重置正在编的那一组的模板。
+     *
+     *  内勤把某一段改坏了，最需要的是"回到出厂那几段"，而不是连框选区域、字号、
+     *  屏蔽规则一起重设。只重置**这一组**——想把周报也恢复出厂，切过去再按一次。
+     *  与 reset() 同样没有 confirm：它挂在长按按钮上，按住不放本身就是确认。 */
+    function tplReset() {
+      const g = grpOf(curGid);
+      if (!g) return;
+      const week = g.period === 'week';
+      ed.resetTo(week ? HT.DEFAULT_WEEK_TEMPLATES : HT.DEFAULT_TEMPLATES);
+      /* 名字也一起复位：出厂组叫「周基础套件」，改了名却留着旧名，
+         下次从方案列表里就认不出这是刚恢复过的那一组。 */
+      g.name = week ? '周基础套件' : '日基础套件';
+      msg('片段组已恢复，记得保存');
+      renderGrp();
+      renderPlan();
+    }
+
     async function reset() {
-      if (!confirm('把中心城区、通用设置、模板全部恢复出厂值？这一步不可撤销。')) return;
+      /* 没有 confirm：按住不放本身就是确认（见 BTN_RESET 的注释）。
+         再弹一个框等于问两遍同一件事。 */
       coreSel = String(HT.DEFAULT_CFG.coreTowns || '').split('、').filter(Boolean);
       /* 模板不在这里单独赋值：fill() 会整份交给编辑器，TEMPLATES 也由它深拷贝，
          这样 DEFAULT_TEMPLATES 不会被界面改坏（下次另一个档案还会用到它）。 */
@@ -812,6 +1032,13 @@
        编辑器处理过的事件不会冒泡到这里，所以下面看不到 tplOn/edit/up/down/del。 */
 
     function onClick(e) {
+      /* 分类树（1.12.16）：点分组只折叠 / 展开，点叶子才切页。
+         这两颗不是 button[data-act]，所以在最前面单独认。 */
+      const nit = e.target.closest ? e.target.closest('[data-nav]') : null;
+      if (nit) { showPane(nit.getAttribute('data-nav')); return; }
+      const nsec = e.target.closest ? e.target.closest('[data-navsec]') : null;
+      if (nsec) { foldSec(nsec.getAttribute('data-navsec')); return; }
+
       /* 同比的方向按钮：点一下在「增加 / 减少」之间翻，后面的「上升 / 下降」跟着变。
          只改界面，存盘走 collect（与旁边的数字一起收）。 */
       const dir = e.target.closest ? e.target.closest('.st-dir[data-dir]') : null;
@@ -846,6 +1073,25 @@
       }
       const act = b.dataset.act;
 
+      /* 长按按钮（恢复默认 / 还原）由 HT.hold 接管：
+         一次普通点击走到这里就到此为止，动作只在液面推满时由它回调。 */
+      if (b.hasAttribute('data-hold')) return;
+
+      if (act === 'uiReset') {
+        /* 只退这一组参数：滑杆拖歪了，不该为了一个数把整页设置清掉 */
+        const part = b.getAttribute('data-part');
+        const def = (HT.DEFAULT_UI && HT.DEFAULT_UI[part]) || null;
+        if (!def) return;
+        HT.SETTINGS.uiRows().filter(r => r.part === part).forEach(r => {
+          if (r.t === 'switch') { setSw(r.f, def[r.key] !== false); return; }
+          const el = q(`[data-f="${r.f}"]`);
+          if (el) el.value = def[r.key];
+          paintRv(r);
+        });
+        previewUi();
+        msg('这一组已恢复默认，记得保存');
+        return;
+      }
       if (act === 'panelReset') {
         /* 当场把面板挪回入口下方，而不是"写一把存储、等下次打开"——
            设置页里点一下、屏幕上没动静，人会以为没生效。 */
@@ -895,7 +1141,13 @@
         return;
       }
 
-      if (act === 'grpPick') { loadGrp(b.getAttribute('data-gid')); return; }
+      if (act === 'grpPick') {
+        loadGrp(b.getAttribute('data-gid'));
+        /* 下一步就是编它：点组名顺手切到「片段组」那一页。
+           留在方案列表里，人还得自己去左边找一遍——那是多做一步。 */
+        showPane('tpl.group');
+        return;
+      }
 
       /* 新建一个片段组：一段空白、周期跟当前方案，直接接在本方案末尾并选中它。
          为什么一开始就加到方案里：新建一个组却看不见它在稿子里的位置，
@@ -913,6 +1165,8 @@
         groups.push(g);
         planList().push(id);
         loadGrp(id);
+        /* 新建的组是空的：直接送到编辑它那一页，下一步就是往里面加段 */
+        showPane('tpl.group');
         msg('已新建片段组，记得保存');
         return;
       }
@@ -924,8 +1178,8 @@
         const id = b.getAttribute('data-gid');
         const g = grpOf(id);
         if (!g) return;
-        if (!confirm('删除片段组「' + g.name + '」？组里的 ' + (g.tpls || []).length +
-          ' 段模板一起删除，若它接在某个方案里也会一并移出。改完仍要点保存。')) return;
+        if (!arm('grpDel:' + id, '再点一次「删除组」确认：' + (g.tpls || []).length +
+          ' 段模板一起删除，接在某个方案里也会一并移出；改完仍要点保存')) return;
         groups = groups.filter(x => x.id !== id);
         ['day', 'week'].forEach(k => {
           plans[k].groups = plans[k].groups.filter(x => x !== id);
@@ -1002,35 +1256,13 @@
       if (act === 'save') { save(); return; }
       if (act === 'reset') { reset(); return; }
 
-      /* 只重置模板：内勤把某一段改坏了，最需要的是"回到出厂那几段"，
-         而不是连框选区域、字号、屏蔽规则一起重设。
-         只重置**正在编的这一套**——想把周报也恢复出厂，切过去再点一次即可。 */
-      if (act === 'tplReset') {
-        const g = grpOf(curGid);
-        if (!g) return;
-        const week = g.period === 'week';
-        if (!confirm('把片段组「' + g.name + '」的模板恢复成出厂内容？' +
-          '其它片段组、方案顺序与其它设置都不受影响，改完仍要点保存。')) return;
-        ed.resetTo(week ? HT.DEFAULT_WEEK_TEMPLATES : HT.DEFAULT_TEMPLATES);
-        /* 名字也一起复位：出厂组叫「周基础套件」，改了名却留着旧名，
-           下次从方案列表里就认不出这是刚恢复过的那一组。 */
-        g.name = week ? '周基础套件' : '日基础套件';
-        msg('片段组已恢复，记得保存');
-        renderGrp();
-        renderPlan();
-        return;
-      }
       if (act === 'updCheck' || act === 'updRetry') { updCheck(); return; }
       if (act === 'updGet') { updGet(b); return; }
       if (act === 'updCopy') { updCopy(b); return; }
       if (act === 'syncNow') { syncNow(); return; }
       if (act === 'syncRestore') { syncRestore(); return; }
       if (act === 'exp') { exportBackup(); return; }
-      if (act === 'imp') {
-        const f = q('[data-f="impFile"]');
-        if (f) { f.value = ''; f.click(); }
-        return;
-      }
+      if (act === 'imp') { impPick(); return; }
     }
 
     /* 点击分发的两个来源：设置正文，以及头部那两颗动作按钮。
@@ -1077,6 +1309,14 @@
 
     root.addEventListener('input', e => {
       const t = e.target;
+      /* 界面手感的滑杆（1.12.16）：读数跟着走，本页分类树立刻预览，
+         面板那边由 onUi 重画（标题栏就在这层浮层上面，看得见）。 */
+      if (t.matches && t.matches('.st-rng')) {
+        const r = HT.SETTINGS.uiRows().filter(x => x.f === t.getAttribute('data-f'))[0];
+        if (r) paintRv(r);
+        previewUi();
+        return;
+      }
       if (t.matches('.st-ms-q')) {
         const ms = t.closest('.st-ms');
         const kw = t.value;
@@ -1107,11 +1347,9 @@
         const file = f.files && f.files[0];
         if (!file) return;
         /* 导入是"整份覆盖"，没有回滚路径：选错一个文件，现有的模板与偏好就全没了。
-           所以在读文件之前先问一句。 */
-        if (!confirm(`导入会用文件里的设置整份覆盖当前设置（现有的模板、区县、偏好都会消失）。\n\n继续导入「${file.name}」？`)) {
-          f.value = '';
-          return;
-        }
+           确认放在**弹选择框之前**——「导入」本身是长按按钮（见 HOLD_ACT），
+           按住不放才弹框。这里再问一遍等于问两遍同一件事，而且原生 confirm
+           会把整个页面卡住（面板是注入的，框一出来连 Esc 都不归它管）。 */
         try {
           const text = await file.text();
           await HT.importCfg(text);
@@ -1319,7 +1557,11 @@
       },
       save,
       collect,
-      scrollTop: () => { bodyBox.scrollTop = 0; },
+      /* 滚的是页面容器（.st-panes）：分类树固定，只有右边这一列在滚 */
+      scrollTop: () => {
+        if (paneBox) paneBox.scrollTop = 0;
+        if (navBox) navBox.scrollTop = 0;
+      },
       dirty: () => {
         const r = collect();
         return JSON.stringify(r.cfg) !== JSON.stringify(HT.normalizeCfg(cfg));

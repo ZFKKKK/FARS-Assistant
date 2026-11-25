@@ -77,7 +77,7 @@
         <dl class="ht-range" id="ht-range"></dl>
         <span class="ht-seg ht-per" id="ht-per" role="group" aria-label="统计周期"></span>
         <button class="ht-ico ht-gen" id="ht-gen" type="button"
-                aria-label="按条件时间查询成文" aria-disabled="true">${HT.ICON.ring}</button>
+                aria-label="按条件时间查询成文" aria-disabled="true">${HT.markSvg(HT.DEFAULT_UI.mark)}</button>
         <!-- 拿走成品：复制全文 / 导出（清单或统计报表二选一）。只用图标，
              动词退进 aria-label 与悬停提示——标题栏里已经有六颗按钮。 -->
         <button class="ht-ico" id="ht-copy" type="button" title="复制全部"
@@ -378,6 +378,8 @@
          is-off 也出现在"没登录 / 没到点"上，那些情况不该转。 */
       btnGen.classList.toggle('is-busy', busy);
       btnGen.setAttribute('aria-disabled', g1 ? 'false' : 'true');
+      /* 图标的状态形也跟着走（1.12.16）：这四态只换形状与颜色，不换 DOM */
+      paintMarkState();
       const has = hasText();
       const bad = (lastRun && lastRun.summary && lastRun.summary.failed) || 0;
       const g2 = has && !bad;
@@ -388,6 +390,34 @@
       });
     }
     const gated = () => !hasText() || !!(lastRun && lastRun.summary && lastRun.summary.failed);
+
+    /* ── 界面手感（1.12.16）────────────────────────────────
+       五颗控件的参数存在 cfg.ui（默认值见 config.js 的 UI_PARAMS），
+       这里只做两件事：
+         · 写成 CSS 变量（HT.applyUi），长什么样由 panel.css 决定；
+         · 查询图标要按分段数 / 弧长重画 SVG——几何是算出来的，改不了变量。
+       设置页拖滑杆时走 onUi → 同一套函数，所以"预览"与"保存后"是同一份实现。 */
+    function paintMark() {
+      const ui = (cfg && cfg.ui && cfg.ui.mark) || HT.DEFAULT_UI.mark;
+      btnGen.innerHTML = HT.markSvg(ui);
+      paintMarkState();
+    }
+
+    /* 图标画的是"这一轮走到哪一步"，与状态字同源：
+       查询中转弧、出稿画对勾、出错画叉，其余是一个完整的圈。
+       不按 nologin / pending 换形——那两种是"还没开始"，圈本身就是"按这里开始"。 */
+    function paintMarkState() {
+      const k = busy ? 'run' : (state === 'done' ? 'done' : (state === 'error' ? 'bad' : 'idle'));
+      btnGen.setAttribute('data-mark', k);
+    }
+
+    function applyUiFrom(c) {
+      const ui = (c && c.ui) || HT.DEFAULT_UI;
+      HT.applyUi(panel, ui);
+      paintMark();
+      /* 分段开关的高度 / 内边距可能刚变过，滑块要重新贴一次（不动画） */
+      placeThumb(false);
+    }
 
     /* 短名只有一份：dom.js 的 UI_STATE[态].label。
        这里只补「为什么」与灯色，不再各写一个词——以前胶囊「未登录」、
@@ -738,6 +768,7 @@
           onSaved: c => {
             cfg = c;
             S.applyFont(cfg.focusFont);
+            applyUiFrom(c);
             if (cfg.rememberPos === false) {
               storedPanel = null;
               try { g.chrome.storage.local.remove('panelPos'); } catch (e) { }
@@ -749,6 +780,12 @@
             try { HT.siteHider.setCfg(cfg); } catch (e) { }
             /* 稿子已经在手上就当场重排，别让人为了看效果再点一次生成 */
             repose(cfg);
+          },
+          /* 拖滑杆时的即时预览（1.12.16）：标题栏就在设置浮层上面，看得见。
+             只改这一轮的观感，不落盘——点保存才算数；收起时若没保存，
+             closeSettings 会按 cfg 再画回来。 */
+          onUi: ui => {
+            HT.applyUi(panel, ui);
           }
         });
       } else {
@@ -764,6 +801,9 @@
          浮层会在还剩一半不透明时被裁掉一截——看着像"闪了一下"。 */
       setVeil.hide(fitPanelBox);
       btnCfg.setAttribute('aria-expanded', 'false');
+      /* 滑杆的预览没保存就收起：按存下来的那份画回来。
+         否则"看了一眼没保存"的效果会一直挂在面板上，直到下次重载。 */
+      if (cfg) applyUiFrom(cfg);
       if (restore) { try { btnCfg.focus({ preventScroll: true }); } catch (e) { } }
     }
 
@@ -981,7 +1021,6 @@
         rangeBox.innerHTML = '<dt>条件时间</dt><dd>时间配置有误</dd>';
         return;
       }
-      const per = periodOf();
       closeBaseEdit();
       /* 标题栏里只有两行读数，都是"这一轮取的是哪一段"：
            条件时间  这一轮按哪一刻结算（点它可改，改完下次取数生效）
@@ -1006,16 +1045,46 @@
          占 84px，压到 52px 之后，读数那一块能多出两个字的位置给完整日期，
          而"日 / 周"在"统计周期"这个分组里不会有第二种读法。
          （1.12.13）连 title 一起撤了：标题栏是常驻的一条，鼠标划过就冒出一个
-         黑框，比它给出的那点信息更吵。完整说法留在 aria-label 里给读屏用。 */
-      perBox.innerHTML =
-        '<button type="button" data-per="day"' + (per === 'day' ? ' class="on"' : '') +
-        ' aria-label="统计周期：日（条件时间往前 24 小时）">日</button>' +
-        '<button type="button" data-per="week"' + (per === 'week' ? ' class="on"' : '') +
-        ' aria-label="统计周期：周（本周一 0 时至条件时间）">周</button>';
+         黑框，比它给出的那点信息更吵。完整说法留在 aria-label 里给读屏用。
+         （1.12.16）两颗按钮底下加一块会滑的滑块（rubber segment）：换项时
+         它先横跨新旧两格、末端越过一点再弹回来。滑块只在第一次画时建一次，
+         之后 tick 每秒重画标题栏也不会把它冲掉。 */
+      paintPer();
       /* 下拉上沿贴着标题栏下沿：标题栏高度随字号会变，写死在 CSS 里
          遇到大字号就会压住状态那一行，所以按实测高度挪。 */
       ckPop.style.top = (head.offsetHeight + 2) + 'px';
       paintSess();
+    }
+
+    /* 日 / 周的滑块。glideNext 由 setPeriod 置位：切周期时先滑、再落盘，
+       中途 showMeta 被别的路径重画也不会把动画打断——它只重贴位置。 */
+    let glideNext = false;
+
+    function paintPer() {
+      const per = periodOf();
+      if (!perBox.querySelector('.ht-thumb')) {
+        perBox.innerHTML = '<i class="ht-thumb" aria-hidden="true"></i>' +
+          '<button type="button" data-per="day"' +
+          ' aria-label="统计周期：日（条件时间往前 24 小时）">日</button>' +
+          '<button type="button" data-per="week"' +
+          ' aria-label="统计周期：周（本周一 0 时至条件时间）">周</button>';
+      }
+      perBox.querySelectorAll('[data-per]').forEach(b => {
+        b.classList.toggle('on', b.getAttribute('data-per') === per);
+      });
+      placeThumb(true);
+    }
+
+    /** 把滑块贴到当前选中的那一格；animate=false 时直接落位 */
+    function placeThumb(animate) {
+      const t = perBox.querySelector('.ht-thumb');
+      if (!t) return;
+      const el = perBox.querySelector('[data-per].on');
+      if (!el) return;
+      HT.glideThumb(perBox, t, el, !!animate && glideNext);
+      /* 贴好之后才显形：建出来到贴位之间那一帧，它只有 0 宽且停在左缘 */
+      t.classList.add('is-placed');
+      glideNext = false;
     }
 
     /** 展开编辑：在「条件时间」那一行**原位**浮出一层编辑框，两行读数一个字都不动。
@@ -1120,9 +1189,13 @@
       const next = p === 'week' ? 'week' : 'day';
       if (periodOf() === next) return;
       cfg.period = next;
+      /* 滑块先滑过去，再落盘：存储写失败时 showMeta 会把按钮的高亮改回来，
+         滑块跟着回去——两个方向都看得见"这一下没成"。 */
+      glideNext = true;
       try {
         await HT.saveCfg(cfg);
       } catch (e) {
+        glideNext = true;
         hint('周期没存上：' + HT.ERR_CARD.STORAGE.foot, btnGen);
         showMeta();
         return;
@@ -1720,11 +1793,16 @@
        一份是正文那句起火原因对应的分原因分等级统计表，由网页前端出文件。
        两份都不常用，所以共用一个 ⇩，点开选一份。 */
     const expMenu = $('ht-expmenu');
+    /* 高亮块（1.12.16）：菜单从图标那一角长出来，指针在两行之间滑时
+       底下那块跟着滑；指针离开回到上一次停的那一行。行高、宽度、两个时长
+       都是设置页「界面 · 导出菜单」里的参数（CSS 变量，见 panel.css）。 */
+    const expGlide = HT.mountGlide ? HT.mountGlide(expMenu) : null;
 
     function closeExp() {
       if (expMenu.hidden) return;
       expMenu.hidden = true;
       btnExp.setAttribute('aria-expanded', 'false');
+      if (expGlide) expGlide.close();
     }
 
     function toggleExp() {
@@ -1736,6 +1814,7 @@
       expMenu.style.top = Math.round(br.bottom - pr.top + 6) + 'px';
       expMenu.hidden = false;
       btnExp.setAttribute('aria-expanded', 'true');
+      if (expGlide) expGlide.open();
     }
 
     expMenu.addEventListener('click', e => {
@@ -1847,6 +1926,7 @@
         if (!ch.cfg) return;
         cfg = HT.normalizeCfg(ch.cfg.newValue);
         S.applyFont(cfg.focusFont);
+        applyUiFrom(cfg);
         showMeta();
         refreshAnchor();
         refreshTip();
@@ -1868,6 +1948,7 @@
         HT.loadCfg().then(c => {
           cfg = c;
           S.applyFont(cfg.focusFont);
+          applyUiFrom(cfg);
           showMeta();
           repose(cfg);
         }).catch(() => { });
@@ -1894,6 +1975,7 @@
     HT.loadCfg().then(c => {
       cfg = c;
       S.applyFont(cfg.focusFont);
+      applyUiFrom(cfg);
       showMeta();
       probeLogin();
       try { HT.siteHider.setCfg(cfg); } catch (e) { }
