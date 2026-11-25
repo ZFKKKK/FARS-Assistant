@@ -441,15 +441,12 @@
 .ht-ck .d,
 .fq-a,
 .st-desc,
-.st-note,
 .st-msg,
 .ht-hint {
   font-variant-numeric: tabular-nums;
 }
 .ht-item .ro,
-.fq-a p,
-.st-desc,
-.st-note {
+.fq-a p {
   text-wrap: pretty;
 }
 
@@ -525,7 +522,7 @@
    "统一按钮"就无从谈起；一个绕圈箭头比"生成"更直接地说明这是重新取数。 */
 .ht-ico.ht-gen { color: var(--ht-ac); }
 .ht-ico.ht-gen:hover { background: var(--ht-ac-w); color: var(--ht-ac-d); }
-/* 查询图标（status mark，1.12.17 按官网 CSS 档重做）：**一个环**，四种状态靠
+/* 查询图标（1.12.17 按官网 CSS 档重做，status mark）：**一个环**，四种状态靠
    同一个环的 dasharray 变出来，不换元素：
      静止   8 段刻度（每段占自己槽位的 30%），整体 55% 透明度
      查询中 一道占 arcLength 的弧，dashoffset 匀速跑（看着在转）
@@ -702,7 +699,7 @@
 .ht-ico.is-off:active { transform: none; }
 .ht-ico.on { background: var(--ht-ac-w); color: var(--ht-ac-d); }
 
-/* ── 导出菜单（glide select，1.12.17）──────────────────────
+/* ── 导出菜单（1.12.17 版，glide select）──────────────────────
    两份表共用一个 ⇩，点开选一份。菜单右缘与按钮右缘对齐、往左铺：
    往右铺会盖住标题与状态字。阴影只加一层浅的——面板本身已有投影，
    这里再来一层重的，两层叠在暗色页面上会糊成一圈脏边。
@@ -755,10 +752,14 @@
   transition: transform var(--ui-menu-glide) var(--ht-e-out), opacity var(--ht-d-tap) ease;
 }
 .ht-glide.is-on { opacity: 1; }
+/* 一行就是一份文件名（1.12.18）：单行、垂直居中。
+   以前是"标题 + 一行灰色副题"两层，菜单因此要 40px 一行才不挤；
+   现在一行字，居中之后 32px 就够。 */
 .ht-menu button {
   position: relative;
   z-index: 1;
-  display: block;
+  display: flex;
+  align-items: center;
   width: 100%;
   height: var(--ui-menu-row);
   padding: 0 var(--ht-s2);
@@ -769,15 +770,9 @@
   font: var(--ht-w-med) var(--ht-t3)/var(--ht-lh-snug) var(--ht-font);
   text-align: left;
   cursor: pointer;
+  white-space: nowrap;
 }
 /* 行是固定高度：高亮块要能准确地停在行上，行高就不能被内容撑。 */
-.ht-menu button span { display: block; }
-.ht-menu button b {
-  display: block;
-  margin-top: var(--ht-nudge);
-  font: var(--ht-w-reg) var(--ht-t2)/var(--ht-lh-snug) var(--ht-font);
-  color: var(--ht-ink-3);
-}
 .ht-menu button:hover { background: transparent; }
 .ht-menu button:focus-visible {
   outline: none;
@@ -2324,15 +2319,19 @@
   padding: 0;
 }
 .st-nav {
-  /* 树宽 132：最长的分类名是四个字（「简报方案」），12px 下 48px，
-     加上主干缩进与右余量，132 够用且不挤内容列。
-     左边那 16px 是**导轨专用**的留白（参考实现是 .branched-menu 的 padding-left:14px）：
+  /* 左边那 16px 是**导轨专用**的留白（参考实现是 .branched-menu 的 padding-left:14px）：
      导轨贴在这段留白的最左边，主干从留白右侧起算，两者之间才有 28px 的呼吸。
      不留这一段时导轨会紧贴着主干，两条竖线看起来像画歪了的一对。 */
   --stn-gutter: var(--ht-s3);
   position: relative;
-  flex: 0 0 132px;
-  width: 132px;
+  /* 宽度跟着参数走（1.12.18）：字号、主干位置、圆角一改，分类名占的地方就变了，
+     再钉一个固定宽只会剩两种下场——大字号被截断，小字号白白空出一条。
+     max-content 让这一列永远刚好装下最长的那一项；上限 45% 防止长名字
+     把正文挤没（名字超过 6 个字时才可能碰到这条）。 */
+  flex: 0 0 auto;
+  width: max-content;
+  min-width: 88px;
+  max-width: 45%;
   padding: var(--ht-s2) var(--ht-s1) var(--ht-s3) var(--stn-gutter);
   overflow: auto;
   overscroll-behavior: contain;
@@ -2366,7 +2365,7 @@
 .st-pane.st-sec { padding: var(--ht-s2) 0 var(--ht-s4); }
 .st-pane[hidden] { display: none; }   /* display:flex/block 会盖掉 UA 的 [hidden] */
 
-/* ── 分类树（branched menu，1.12.17 按官网 CSS 档重做）──────
+/* ── 分类树（1.12.17 按官网 CSS 档重做，branched menu）──────
    三层线，各有各的活：
      1 导轨（.st-tree::before）  2px，贴在菜单最左边，往下 55% 之后渐隐。
        它管"这棵树的边界"，不随折叠伸缩。
@@ -2502,10 +2501,8 @@
   .stn-hd:hover { color: var(--stn-ink); }
   .stn-i:hover { color: var(--stn-ink); }
 }
-/* 窄视口（面板按 vw 收窄时）：树再让 20px 出来，内容列不至于只剩一列数字 */
-@media (max-width: 560px) {
-  .st-nav { flex-basis: 112px; width: 112px; }
-}
+/* 窄视口（面板按 vw 收窄时）不必另立规则：宽度是 max-content，
+   45% 的上限本身就是那道保险。 */
 /* 三级层次，靠"字号 × 字重 × 颜色"三样一起拉，不靠再加装饰：
      组标题   13px / 粗 / 主色      —— 这一大块管什么
      分节标题 11px / 粗 / 弱色      —— 同一块里的两件事
@@ -2538,15 +2535,6 @@
    不覆盖的话每个按钮各带一份 auto 外边距，中间会裂开一道口子。 */
 .st-h-act { margin-left: auto; display: flex; gap: var(--ht-s2); }
 .st-h-act .st-btn { margin-left: 0; }
-
-/* 段落说明：设置页里凡是需要一句解释的地方都用它，不再逐处写行内样式 */
-.st-note {
-  margin: 0 0 var(--ht-s2);
-  max-width: var(--ht-measure);
-  color: var(--ht-ink-3);
-  font-size: var(--ht-t2);
-  line-height: var(--ht-lh-body);
-}
 
 /* 组内分节（模板组下面的「口径」「人数」）。
    比组标题弱一档：组标题回答"这一大块管什么"，分节只是把同一块里的
@@ -2602,7 +2590,7 @@
   color: var(--ht-ink-4);
 }
 
-/* ── 滑杆（界面手感那一页，1.12.17）───────────────────────
+/* ── 滑杆（1.12.17 版，界面手感那一页）───────────────────────
    这一页的每一项都是"稍微大一点 / 慢一点"，让人手打 27.3 既没意义
    也没法试。滑杆给的是能立刻看见的那一档，右边那个读数只是把当前刻度念出来。
    accent-color 用的是浏览器自带的滑杆绘制——它有原生手感（拖动、键盘、
@@ -2632,7 +2620,7 @@
   color: var(--ht-ink-2);
 }
 
-/* ── 长按按钮（hold button，1.12.17 按官网 CSS 档重做）──────
+/* ── 长按按钮（1.12.17 按官网 CSS 档重做，hold button）──────
    只有「恢复默认」用它。别的不可撤销动作走两段式（点两次确认）——
    长按是给"一步清空所有模板与偏好"这一件事的，满屏都是长按按钮等于没有重点。
 
@@ -2895,58 +2883,6 @@
 }
 .st-ta:focus { outline: 2px solid rgb(var(--ht-brand-rgb) / .45); outline-offset: -1px; }
 
-/* 复选组（起火原因 / 明细列）：短标签自动换行，勾上的才进正文。
-   （1.12.11）标题独占一行、勾选项在标题下面、标题行最右端一个「全选」。
-   原来标题与框挤在同一行：明细列 37 项折成四五行之后，标题被吊在第一行左端，
-   底下那一片框跟它的从属关系得靠猜。分开之后"标题管这一片"是版式本身说的。 */
-.st-row-chks { row-gap: 0; }
-.st-chks-hd {
-  flex: 1 0 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--ht-s2);
-  min-height: 26px;
-}
-/* 「全选」只做两件事：一下全勾 / 全清，再一眼看出勾了几项。
-   所以它比选项自己弱一档（ink-3），位置固定在最右端——
-   跟下面那一整片框的左对齐不能通用：它是操作，不是选项。 */
-.st-chk-all { color: var(--ht-ink-3); }
-.st-chk-all:hover { color: var(--ht-ink-1); }
-.st-checks {
-  flex: 1 0 100%;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--ht-s1) var(--ht-s3);
-  padding: 0 0 var(--ht-s1);
-}
-.st-chk {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ht-s1);
-  font-size: var(--ht-t3);
-  color: var(--ht-ink-2);
-  cursor: pointer;
-  user-select: none;
-}
-/* 复选框交回原生控件。
-   试过 appearance:none 自己画勾，但 <input> 是 replaced element，::after
-   根本不生成——选中后只剩一个蓝方块、没有勾，比不美化更糟。
-   自己画只能靠内联 SVG 背景图，那要把色号写进 data URI，绕开"色号只在令牌块"
-   这条铁律（verify 有一条断言在扫）。而 Chrome 原生的方框 + 勾在有 accent-color
-   时已经是圆角 + 品牌蓝，重画一遍的收益小于风险（焦点、禁用、高对比度都得自己补）。
-   这里只把尺寸与焦点环对齐本项目的刻度。 */
-.st-chk input {
-  flex: 0 0 auto;
-  width: 15px;
-  height: 15px;
-  margin: 0;
-  accent-color: rgb(var(--ht-brand-rgb));
-  cursor: pointer;
-}
-.st-chk input:focus-visible { outline: 2px solid var(--ht-ac); outline-offset: 2px; }
-.st-chk:hover { color: var(--ht-ink-1); }
-
 .st-btn {
   flex: 0 0 auto;
   /* 44px 是两个字按钮的最小宽度。用户那两行（当前用户 / 用户名称）尾部各挂两个
@@ -3005,21 +2941,20 @@
 .st-sw:active i { box-shadow: 0 1px 2px rgb(var(--ht-gray-rgb) / .25), 0 0 0 3px rgb(var(--ht-brand-rgb) / .1); }
 .st-sw:focus-visible { outline: 2px solid var(--ht-ac); outline-offset: 2px; }
 
-/* 中心城区：按钮显示摘要，点开是勾选清单 */
-.st-pick {
+/* 多选按钮（1.12.18）：一行一颗，长得像输入框（与 .st-in 同层 bg-2），
+   点开是勾选清单。**不能借用 .st-pick**：那个类属于方案列表里的「选组」，
+   后写的那份规则会把底色改成透明——两个控件共用一个类名，谁在后面谁赢，
+   现场表现是"按钮没有底，只剩一行字和一个三角"。 */
+.st-msel {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--ht-s2);
-  /* 用 flex 撑满而不是 width:100%：这一行的控件列是 flex 容器，
-     百分比宽度在嵌套 flex 里算的是"未减去 gap 的宽度"，右边缘会比
-     开关那几行短一截——整列看着就像没对齐。 */
-  flex: 1 1 auto;
-  min-width: 0;
   height: 26px;
   padding: 0 var(--ht-s2);
   border: 0;
   border-radius: var(--ht-r-sm);
-  /* 与 .st-in / .st-btn 同层（理由见 .st-in 的注释） */
   background: var(--ht-bg-2);
   color: var(--ht-ink-1);
   font: var(--ht-w-reg) var(--ht-t3)/1 var(--ht-font);
@@ -3027,10 +2962,10 @@
   cursor: pointer;
   transition: background-color var(--ht-d-press) ease;
 }
-.st-pick:hover { background: var(--ht-bg-2); }
-.st-pick:active { background: var(--ht-bg-3); }
-.st-pick-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.st-pick i { flex: 0 0 auto; font-style: normal; font-size: var(--ht-t1); color: var(--ht-ink-4); }
+.st-msel:hover { background: var(--ht-bg-3); }
+.st-msel:focus-visible { outline: 2px solid var(--ht-ac); outline-offset: -2px; }
+.st-msel-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-msel i { flex: 0 0 auto; font-style: normal; font-size: var(--ht-t1); color: var(--ht-ink-4); }
 
 .st-pop {
   position: absolute;
@@ -3125,20 +3060,13 @@
 /* 模板列表 */
 .st-tpls { display: flex; flex-direction: column; gap: var(--ht-s2); }
 
-/* 编哪一套 + 这一套的两个动作（1.12.13）：同一行，左切换、右动作。
-   切换按钮回答"现在编的是哪一套"，右边的「恢复默认 / 新建」只对那一套生效——
-   两者并排，动作的归属就不用解释。
-   原来「恢复默认 / 新建」挂在组标题右端，离切换按钮隔着整块卡片列表。 */
+/* 编哪一套（1.12.15）：日 / 周分段。动作在页标题右端（1.12.18），
+   这一行只剩"现在编的是哪一套"这一个控件。 */
 .st-tpbar {
   display: flex;
   align-items: center;
   gap: var(--ht-s2);
   margin: 0 0 var(--ht-s2);
-}
-.st-tpacts {
-  margin-left: auto;
-  display: flex;
-  gap: var(--ht-s2);
 }
 /* ── 片段组与简报方案（1.12.15）─────────────────────────────
    模板组里现在是三条：方案切换行 → 方案里的组（有序）→ 当前组的卡片。
@@ -3152,7 +3080,7 @@
 }
 .st-plan-hd {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--ht-s2);
   margin: var(--ht-s3) 0 var(--ht-s1);
 }
@@ -3242,7 +3170,7 @@
 }
 .st-pin {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--ht-s1);
   padding: var(--ht-s1) var(--ht-s2);
   border: 1px dashed var(--ht-line);
@@ -3289,17 +3217,6 @@
   font-weight: var(--ht-w-bold);
 }
 .st-grpbar .st-pmeta { margin-left: auto; }
-.st-gdel {
-  padding: var(--ht-s1) var(--ht-s2);
-  border: 0;
-  border-radius: var(--ht-r-xs);
-  background: transparent;
-  color: var(--ht-ink-3);
-  font: inherit;
-  font-size: var(--ht-t2);
-  cursor: pointer;
-}
-.st-gdel:hover { background: var(--ht-bg-2); color: var(--ht-ink-1); }
 /* 配置文件的位置：等宽字，读起来像路径而不是一句说明 */
 .st-path { font-family: var(--ht-mono); font-size: var(--ht-t2); letter-spacing: var(--ht-ls-none); }
 /* 「伤亡」里每日 / 每周各一套行，同一时刻只显示一套。

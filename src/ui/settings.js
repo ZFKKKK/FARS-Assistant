@@ -71,7 +71,10 @@
     const o = opts || {};
     const uid = 'st' + (++uidSeq);
     let cfg = HT.normalizeCfg();
-    let coreSel = [];
+    /* 三处多选（中心城区 / 起火原因 / 明细列）的选中值都在这儿，按 data-f 分键。
+       以前它们各活在各处：中心城区在 coreSel、另两处在 DOM 的框上；
+       统一成一颗按钮之后没有常驻的框可读，值只能留在内存里（1.12.18）。 */
+    const msSel = { coreTowns: [], causePick: [], exportCols: [] };
 
     /* 结构与控件全部来自 src/data/settings-schema.js。
        这里只留两个动作（恢复默认 / 保存）与浮层宿主——加设置项请改 schema，
@@ -231,7 +234,7 @@
     }
 
     /** 长按按钮：把当前参数挂上去（改完滑杆回来再看，手感就是新的） */
-    /* 长按按钮的动作表。**只有「恢复默认」**——这是 1.12.17 按用户要求收紧的：
+    /* 长按按钮的动作表。**只有「恢复默认」**——这是（1.12.17）按用户要求收紧的：
        长按表示"这一步重到需要按住"，一屏里出现三四颗就变成了新的普通按钮。
        重置本组模板 / 还原 / 导入都不是长按，走普通点击（破坏性的那两颗两段式）。 */
     /** 打开文件选择框。导入是整份覆盖，但它只是"选一个文件"，并没有动手。 */
@@ -310,25 +313,6 @@
       });
     }
 
-    /* 复选组的「全选」：它不参与收集（不在 [data-f] 里），只做两件事——
-       ① 一眼看出下面这一片是"全勾了 / 一个没勾 / 勾了一部分"；
-       ② 一下全勾或全清。
-       半选态用 indeterminate：只写 checked 的话，"勾了 3 项"和"一项没勾"
-       在标题行上长得一模一样，而这两种状态在正文里的后果差很远
-       （起火原因：前者单列 3 类，后者只剩一句「其余正在调查中」）。 */
-    function paintChecks(name) {
-      const box = q(`[data-f="${name}"]`);
-      const all = q(`[data-all="${name}"]`);
-      if (!box || !all) return;
-      const items = Array.prototype.slice.call(box.querySelectorAll('input[type="checkbox"]'));
-      const on = items.filter(b => b.checked).length;
-      all.checked = items.length > 0 && on === items.length;
-      all.indeterminate = on > 0 && on < items.length;
-      /* 计数写进悬停说明：37 列里勾了几列，不必一行行数 */
-      const lab = all.closest('.st-chk');
-      if (lab) lab.title = items.length ? `已勾 ${on} / ${items.length}` : '';
-    }
-
     function fill(c) {
       cfg = HT.normalizeCfg(c);
       /* 开关 / 数字 / 时间一律按 schema 走。
@@ -336,21 +320,17 @@
          "能点、但不落盘"——没有任何报错。 */
       HT.SETTINGS.bindable().forEach(r => {
         if (r.t === 'switch') { setSw(r.f, !!cfg[r.cfg]); return; }
-        /* 复选组（含「输出组合」那种平铺的 sets）：配置里是顿号分隔的串，
-           逐个认；没写分隔符的（手工改过配置）也认 */
-        if (r.t === 'checks') {
-          const on = String(cfg[r.cfg] || '').split(/[、,，;；\s]+/).filter(Boolean);
-          root.querySelectorAll(`[data-f="${r.f}"] input[type="checkbox"]`).forEach(b => {
-            b.checked = on.indexOf(b.dataset.n) >= 0;
-          });
-          paintChecks(r.f);
+        /* 多选（中心城区 / 起火原因 / 明细列）：配置里是顿号分隔的串，
+           逐个认；没写分隔符的（手工改过配置）也认。选中的值留在 msSel，
+           按钮里的摘要由 paintMS 写。 */
+        if (r.t === 'msel') {
+          msSel[r.f] = String(cfg[r.cfg] || '').split(/[、,，;；\s]+/).filter(Boolean);
+          paintMS(r.f);
           return;
         }
         const el = q(`[data-f="${r.f}"]`);
         if (el) el.value = cfg[r.cfg];
       });
-      coreSel = String(cfg.coreTowns || '').split('、').map(s => s.trim()).filter(Boolean);
-      paintCore();
       paintDirRows();
       /* 伤亡那组也先给**正在用的**那一套：与模板同一个道理，出周报那几天
          进来就是本周的四个数，不必先点一下切换。 */
@@ -509,40 +489,73 @@
        同一台机器就是同一套配置，切换用户这个动作没人用，还占着设置页第一屏。
        存储里那份 profiles 仍然读得到（老机器不会丢配置），只是不再给界面入口。 */
 
-    /* ── 中心城区多选 ───────────────────────────────────── */
+    /* ── 多选（1.12.18 统一三处：中心城区 / 起火原因 / 明细列）────
+       一行一颗按钮，点开是勾选清单。清单本身与模板编辑器的插入菜单共用
+       openPop 那个抽屉——同一种浮层只该有一份开合行为。
+
+       为什么值不放 DOM：这两个清单可能一个都不显示（按钮里只有摘要），
+       以前"读框上的 checked"那套在收起后就没有真源了。 */
     const coreAll = () => {
       const all = DISTRICTS.slice();
-      coreSel.forEach(n => {
+      const sel = msSel.coreTowns;
+      sel.forEach(n => {
         if (!all.some(d => shortName(d) === shortName(n))) all.push(n);
       });
       return all;
     };
-    const isPicked = n => coreSel.some(x => shortName(x) === shortName(n));
 
-    function paintCore() {
-      const t = q('[data-f="coreText"]');
-      t.textContent = coreSel.length
-        ? `已选 ${coreSel.length} 个：` + coreSel.slice(0, 3).map(shortName).join('、') +
-          (coreSel.length > 3 ? ' 等' : '')
-        : '未选（不区分中心城区）';
+    /** 这一张清单里有哪些项。行声明里的 items 允许是函数（导出列来自 contract） */
+    function msItems(f) {
+      if (f === 'coreTowns') return coreAll();
+      const r = HT.SETTINGS.rows().filter(x => x.f === f)[0];
+      const list = r && (typeof r.items === 'function' ? r.items() : r.items);
+      return (list || []).slice();
+    }
+    /* 区县要比简称（「奉节」与「奉节县」是同一个人），别的项按原文比 */
+    const msName = f => (f === 'coreTowns' ? shortName : (n => String(n)));
+
+    /** 按钮里那句摘要：已选几项 + 前三个名字。一个没选就写「未选」。 */
+    function paintMS(f) {
+      const spans = root.querySelectorAll('[data-ms="' + f + '"]');
+      const sel = msSel[f] || [];
+      const nm = msName(f);
+      const txt = sel.length
+        ? `已选 ${sel.length} 项：` + sel.slice(0, 3).map(nm).join('、') + (sel.length > 3 ? ' 等' : '')
+        : '未选';
+      Array.prototype.forEach.call(spans, s => { s.textContent = txt; });
     }
 
-    function drawCore(kw) {
+    /** 勾选清单：搜索 + 列表 + 底部三个动作 */
+    function drawMS(f, kw) {
       const k = String(kw || '').trim();
-      const items = coreAll().filter(n => !k || n.indexOf(k) >= 0 || shortName(n).indexOf(k) >= 0);
-      return `<div class="st-ms">
-        <input class="st-in st-ms-q" type="search" placeholder="搜索区县" value="${esc(k)}">
-        <div class="st-ms-list">${items.length ? items.map(n =>
-          `<label class="st-ms-i${isPicked(n) ? ' on' : ''}">
-             <input type="checkbox" data-n="${esc(n)}"${isPicked(n) ? ' checked' : ''}>
-             <span>${esc(shortName(n))}</span></label>`).join('')
-          : '<div class="st-ms-none">没有匹配的区县</div>'}</div>
-        <div class="st-ms-foot">
-          <button class="st-btn" type="button" data-act="coreClear">清空</button>
-          <span class="st-sp"></span>
-          <button class="st-btn st-primary" type="button" data-act="coreDone">完成</button>
-        </div>
-      </div>`;
+      const nm = msName(f);
+      const sel = msSel[f] || [];
+      const picked = n => sel.some(x => nm(x) === nm(n));
+      const items = msItems(f).filter(n => !k || n.indexOf(k) >= 0 || nm(n).indexOf(k) >= 0);
+      return '<div class="st-ms" data-msf="' + f + '">' +
+        '<input class="st-in st-ms-q" type="search" placeholder="搜索" value="' + esc(k) + '">' +
+        '<div class="st-ms-list">' + (items.length ? items.map(n =>
+          `<label class="st-ms-i${picked(n) ? ' on' : ''}">
+             <input type="checkbox" data-n="${esc(n)}"${picked(n) ? ' checked' : ''}>
+             <span>${esc(nm(n))}</span></label>`).join('')
+          : '<div class="st-ms-none">没有匹配的项</div>') + '</div>' +
+        '<div class="st-ms-foot">' +
+        '<button class="st-btn" type="button" data-act="msAll">全选</button>' +
+        '<button class="st-btn" type="button" data-act="msNone">清空</button>' +
+        '<span class="st-sp"></span>' +
+        '<button class="st-btn st-primary" type="button" data-act="msDone">完成</button>' +
+        '</div></div>';
+    }
+
+    /** 按清单的原始顺序重建选中值（导出列的列序就是清单顺序，不能按点击顺序存） */
+    function msSet(f, want) {
+      const nm = msName(f);
+      const next = [];
+      msItems(f).forEach(x => { if (want.some(y => nm(y) === nm(x))) next.push(x); });
+      /* 配置里存着、清单里却已经没有的项：留着，别因为打开一次清单就把它删掉 */
+      want.forEach(y => { if (!next.some(x => nm(x) === nm(y))) next.push(y); });
+      msSel[f] = next;
+      paintMS(f);
     }
 
     /* ── 浮层 ─────────────────────────────────────────────
@@ -693,10 +706,14 @@
         '<ol class="st-plist">' + rows + '</ol>' + add;
     }
 
-    /** 当前组标题行：组名（点一下改名）、这一组的周期、段数、删除。 */
+    /** 当前组标题行：组名（点一下改名）、这一组的周期、段数。
+     *  「删除组」不在这儿（1.12.18 起在页标题右端）——它是这一页唯一的动作，
+     *  与其它页一样站标题栏；组名就在下面这一行，指的还是同一组。 */
     function renderGrp() {
       if (!grpBox) return;
       const g = grpOf(curGid);
+      const del = root.querySelector('[data-act="grpDel"]');
+      if (del) del.hidden = !g;
       if (!g) { grpBox.innerHTML = ''; return; }
       grpBox.innerHTML =
         '<div class="st-grpbar" data-gid="' + esc(g.id) + '">' +
@@ -709,7 +726,6 @@
         (g.period === 'week' ? ' class="on"' : '') + '>周</button>' +
         '</span>' +
         '<span class="st-pmeta">' + (g.tpls || []).length + ' 段</span>' +
-        '<button class="st-gdel" type="button" data-act="grpDel" data-gid="' + esc(g.id) + '">删除组</button>' +
         '</div>';
     }
 
@@ -782,16 +798,11 @@
       const ov = {};
       HT.SETTINGS.bindable().forEach(r => {
         if (r.t === 'switch') { ov[r.cfg] = getSw(r.f); return; }
-        /* 复选组：按界面上的勾选结果拼回顿号串。全不勾就是空串——
-           语义是"一个都不点名"，正文只写一句「其余正在调查中」，
-           不做"空就回退全部"的隐藏兜底（那会让取消勾选毫无效果）。 */
-        if (r.t === 'checks') {
-          const box = q(`[data-f="${r.f}"]`);
-          const on = box
-            ? Array.prototype.slice.call(box.querySelectorAll('input[type="checkbox"]'))
-              .filter(b => b.checked).map(b => b.dataset.n)
-            : [];
-          ov[r.cfg] = on.join('、');
+        /* 多选：按界面上的选中值拼回顿号串。全不勾就是空串——
+           语义是"一个都不点名"（起火原因只剩一句「其余正在调查中」，
+           明细列则不出文件），不做"空就回退全部"的隐藏兜底（那会让取消勾选毫无效果）。 */
+        if (r.t === 'msel') {
+          ov[r.cfg] = (msSel[r.f] || []).join('、');
           return;
         }
         const el = q(`[data-f="${r.f}"]`);
@@ -823,7 +834,6 @@
          当前这一组要过 prune / tooLong（它可能刚被改过），其余组原样带着。 */
       grpStash();
       const c = Object.assign({}, cfg, ov, {
-        coreTowns: coreSel.join('、'),
         /* 界面手感：嵌套一层，按 part + key 组装。
            与 cfg.ui 深合并，将来多一个没画出来的 part 也不会被这份覆盖掉。 */
         ui: mergeUi(cfg.ui, uiFromDom()),
@@ -941,11 +951,10 @@
 
     async function reset() {
       /* 没有 confirm：按住不放本身就是确认（见 BTN_RESET 的注释）。
-         再弹一个框等于问两遍同一件事。 */
-      coreSel = String(HT.DEFAULT_CFG.coreTowns || '').split('、').filter(Boolean);
-      /* 模板不在这里单独赋值：fill() 会整份交给编辑器，TEMPLATES 也由它深拷贝，
+         再弹一个框等于问两遍同一件事。
+         模板不在这里单独赋值：fill() 会整份交给编辑器，TEMPLATES 也由它深拷贝，
          这样 DEFAULT_TEMPLATES 不会被界面改坏（下次另一个档案还会用到它）。 */
-      fill(Object.assign({}, HT.DEFAULT_CFG, { coreTowns: coreSel.join('、') }));
+      fill(HT.DEFAULT_CFG);
       msg('已恢复默认，记得保存');
     }
 
@@ -1109,19 +1118,31 @@
         msg('面板已复位到入口下方');
         return;
       }
-      if (act === 'core') {
+      /* 多选（三处共用这一颗）：点开清单；再点一次同一颗就收起。
+         底部的三个动作只改选中值，不改搜索词——「全选」按的是当前清单。 */
+      if (act === 'ms') {
+        const f = b.getAttribute('data-f');
         if (!pop.hidden && popOwner === b) { closePop(); return; }
-        openPop(b, drawCore(''));
+        openPop(b, drawMS(f, ''));
         return;
       }
-      if (act === 'coreClear') {
-        coreSel = [];
-        paintCore();
+      if (act === 'msAll' || act === 'msNone') {
         const ms = pop.querySelector('.st-ms');
-        if (ms) ms.outerHTML = drawCore('');
+        if (!ms) return;
+        const f = ms.dataset.msf;
+        const kw = (pop.querySelector('.st-ms-q') || {}).value || '';
+        msSet(f, act === 'msAll' ? msItems(f) : []);
+        ms.outerHTML = drawMS(f, kw);
+        const q2 = pop.querySelector('.st-ms-q');
+        if (q2) { try { q2.focus({ preventScroll: true }); } catch (e) { } }
         return;
       }
-      if (act === 'coreDone') { closePop(); paintCore(); return; }
+      if (act === 'msDone') {
+        const ms = pop.querySelector('.st-ms');
+        if (ms) paintMS(ms.dataset.msf);
+        closePop();
+        return;
+      }
 
       /* ── 简报方案：切方案、调组序、移出 / 加入（1.12.15）──────
          这些都是"这一份方案接哪几个组"，改的是 plans，不动任何组的内容。 */
@@ -1185,7 +1206,8 @@
          删到一组不剩时归一化会补回出厂两组——但这属于"把结构删空了"，
          所以先问一句。 */
       if (act === 'grpDel') {
-        const id = b.getAttribute('data-gid');
+        /* 按钮在页标题栏里，没有 data-gid：它删的永远是下面正编着的这一组 */
+        const id = b.getAttribute('data-gid') || curGid;
         const g = grpOf(id);
         if (!g) return;
         if (!arm('grpDel:' + id, '再点一次「删除组」确认：' + (g.tpls || []).length +
@@ -1270,7 +1292,7 @@
       if (act === 'updGet') { updGet(b); return; }
       if (act === 'updCopy') { updCopy(b); return; }
       if (act === 'syncNow') { syncNow(); return; }
-      /* 这两颗在 1.12.17 从长按改回普通点击 + 两段式：
+      /* 这两颗在（1.12.17）从长按改回普通点击 + 两段式：
          它们各自只影响一块（这一组的模板 / 本机设置的来源），
          长按的"重"应当留给「恢复默认」那一颗。 */
       if (act === 'syncRestore') {
@@ -1300,29 +1322,17 @@
 
     root.addEventListener('change', e => {
       const t = e.target;
+      /* 多选清单：勾一项就重建选中值（顺序跟清单走），摘要当场跟着变。
+         不重建整个清单——那会把搜索框的焦点与光标一起丢掉。 */
       if (t.matches('.st-ms input[type="checkbox"]')) {
+        const ms = t.closest('.st-ms');
+        const f = ms.dataset.msf;
+        const nm = msName(f);
         const n = t.dataset.n;
-        if (t.checked) { if (!isPicked(n)) coreSel.push(n); }
-        else coreSel = coreSel.filter(x => shortName(x) !== shortName(n));
-        paintCore();
+        const next = (msSel[f] || []).filter(x => nm(x) !== nm(n));
+        if (t.checked) next.push(n);
+        msSet(f, next);
         t.closest('.st-ms-i').classList.toggle('on', t.checked);
-        return;
-      }
-      /* 复选组：先认「全选」，再认组里的单项。
-         两个分支都不在 collect() 里做事——存盘仍走 collect，
-         这里只让界面自己保持一致（勾一项 → 全选框变半选）。 */
-      if (t.matches('.st-chk-all input[type="checkbox"]')) {
-        const name = t.dataset.all;
-        const box = q(`[data-f="${name}"]`);
-        if (box) {
-          box.querySelectorAll('input[type="checkbox"]').forEach(b => { b.checked = t.checked; });
-        }
-        paintChecks(name);
-        return;
-      }
-      if (t.closest('.st-checks')) {
-        const box = t.closest('.st-checks');
-        if (box.dataset.f) paintChecks(box.dataset.f);
         return;
       }
     });
@@ -1341,7 +1351,7 @@
         const ms = t.closest('.st-ms');
         const kw = t.value;
         if (ms) {
-          ms.outerHTML = drawCore(kw);
+          ms.outerHTML = drawMS(ms.dataset.msf, kw);
           const q2 = pop.querySelector('.st-ms-q');
           if (q2) { q2.focus(); q2.setSelectionRange(kw.length, kw.length); }
         }

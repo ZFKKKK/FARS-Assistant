@@ -75,7 +75,7 @@
              内容由 showMeta() 现画：周期与条件时间都要跟着配置变，
              写在模板里就等于同时有两个地方定义同一件事。 -->
         <dl class="ht-range" id="ht-range"></dl>
-        <!-- 1.12.17 起这一颗**不再带 .ht-seg**：那套旧样式自带 4px 内边距、
+        <!-- （1.12.17）起这一颗**不再带 .ht-seg**：那套旧样式自带 4px 内边距、
              格间 gap 与「选中块」白底，与新滑块的 2px 裁剪窗口对不上——
              两套 padding 一起生效时，滑块会比选中那一格高 4px、上移 2px。 -->
         <span class="ht-per" id="ht-per" role="group" aria-label="统计周期"></span>
@@ -115,13 +115,15 @@
         </div>
         <div class="ht-checks" id="ht-checks"></div>
       </div>
-      <!-- 两份表共用一个 ⇩。都有人要，但都不常用，不值得再占一个图标位。 -->
+      <!-- 两份表共用一个 ⇩。都有人要，但都不常用，不值得再占一个图标位。
+           两行写的就是导出后的文件名（1.12.18）：菜单问的是"拿哪一份文件"，
+           不是"要哪一种报表"，所以行里只有文件名，不挂任何副题。 -->
       <div class="ht-menu" id="ht-expmenu" role="menu" aria-label="导出" hidden>
         <button type="button" role="menuitem" data-act="list">
-          <span>导出火灾清单</span><b>明细表 · 一行一起火灾</b>
+          <span>火灾信息列表.xlsx</span>
         </button>
         <button type="button" role="menuitem" data-act="stat">
-          <span>导出统计报表</span><b>分原因分等级 · 一张汇总表</b>
+          <span>分原因分等级火灾情况统计表.xlsx</span>
         </button>
       </div>
       <div class="ht-hline" id="ht-hline"><i class="ht-hbar" id="ht-bar"></i></div>

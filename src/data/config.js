@@ -288,7 +288,7 @@
       title: '导出菜单',
       desc: '标题栏那颗 ⇩ 点开的两行：菜单从图标那一角长出来，高亮块在两行之间滑',
       items: [
-        { f: 'rowHeight', k: '行高', unit: 'px', min: 30, max: 52, step: 1, def: 40, desc: '一行的高度；两行文字（表名 + 说明）需要 38 以上' },
+        { f: 'rowHeight', k: '行高', unit: 'px', min: 26, max: 52, step: 1, def: 32, desc: '一行的高度；一行文件名（1.12.18 起菜单只写文件名）居中排在中间' },
         { f: 'radius', k: '圆角', unit: 'px', min: 4, max: 16, step: 1, def: 10, desc: '菜单与高亮块的圆角' },
         { f: 'menuWidth', k: '宽度', unit: 'px', min: 160, max: 280, step: 2, def: 200, desc: '菜单的最小宽度；说明文字放不下时会自己撑宽' },
         { f: 'glideDuration', k: '滑动时长', unit: 'ms', min: 0, max: 400, step: 10, def: 170, desc: '高亮块在两行之间滑过去的时长，0 = 直接跳' },
@@ -357,9 +357,10 @@
 
   /* 界面参数的默认值版本：每次"改掉某个默认值"就 +1，
      并在 UI_OLD_DEFAULTS 里记下那一版之前的旧值。 */
-  const UI_REV = 1;
+  const UI_REV = 2;
   const UI_OLD_DEFAULTS = {
     nav: { rowHeight: 28 },
+    menu: { rowHeight: 40 },
     hold: { holdTime: 900, waveAmplitude: 4 },
     mark: { dashes: 1 }
   };

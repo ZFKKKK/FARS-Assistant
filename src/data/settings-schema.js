@@ -83,10 +83,17 @@
        设置页不再有那一行时间输入框 —— 1.1 撤掉了 RENDER.time。 */
 
 
-    /* 中心城区：按钮 + 只读文本，点开是多选浮层（浮层本身在 settings.js 里画） */
-    picker: (r) => row(r.k,
-      '<button class="st-pick" type="button" data-act="' + r.act + '" aria-haspopup="true" aria-expanded="false">' +
-      '<span class="st-pick-t" data-f="' + r.f + '">未选</span><i>▾</i></button>', r.desc),
+    /* 多选（1.12.18 统一）：一行一个按钮，按钮里是"已选几项"的摘要，点开是
+       勾选清单（清单由 settings.js 画，与模板编辑器的浮层共用同一个抽屉）。
+       原来中心城区是下拉、起火原因与明细列是摊在页面上的一片框——同一类
+       设置长两种样子，且 37 列摊开时那一页只剩格子。现在三处都是这一颗按钮。
+
+       按钮与摘要是两个 data 名：`data-f` 给动作认（点开哪一张清单），
+       `data-ms` 给摘要认。同一个名字挂两处会让 q('[data-f=...]') 取到按钮。 */
+    msel: (r) => row(r.k,
+      '<button class="st-msel" type="button" data-act="ms" data-f="' + r.f + '"' +
+      ' aria-haspopup="dialog" aria-expanded="false">' +
+      '<span class="st-msel-t" data-ms="' + r.f + '">未选</span><i>▾</i></button>', r.desc),
 
     switch: (r, on) => row(r.k, sw(r.f, r.tip, on), r.desc),
 
@@ -138,44 +145,15 @@
       (r.tip ? ' title="' + esc(r.tip) + '"' : '') +
       (r.ph ? ' placeholder="' + esc(r.ph) + '"' : '') + '></textarea>', r.desc),
 
-    /* 复选一组：勾上的展示，未勾的归入句尾「其余正在调查中」（起火原因）。
-       与 picker 的区别：选项固定且少，不需要浮层与搜索，直接摊在设置页里。
+    /* 复选一组（1.12.18 起并入 msel）：勾上的才进正文，未勾的归入
+       「其余正在调查中」或「不导出」。选项从 r.items 取，允许写成函数——
+       导出列那 37 项来自 contract.js，而这份声明文件只依赖 esc
+       （自检脚本拿一个只有 esc 的桩跑它），写成函数就能在加载期不求值。 */
 
-       items 允许写成函数：导出列那 37 项来自 contract.js，而这份声明文件
-       只依赖 esc（自检脚本就是拿这个最小桩跑它的）。写成函数，加载期不求值，
-       渲染时再取——依赖关系仍在声明这一层说清楚。
-
-       版式（1.12.11）：**标题独占一行，勾选项排在标题下面，标题行最右端一个「全选」。**
-       原来标题与勾选项是同一行的左右两端：起火原因 8 项还能挤下一行，
-       明细列 37 项折成四五行的样子是把标题吊在第一行左端、框在右边一片，
-       标题跟它的框谁也说不清谁管谁。全选也不是"一个选项"，
-       它管的是下面这一整片——放标题行右端，位置本身就在说这件事。
-
-       全选框**刻意不在 [data-f] 容器里**：settings.js 的 collect() 按
-       `[data-f="xxx"] input[type=checkbox]` 收集勾选值，它在里面会被当成
-       一个叫「全选」的选项原样存进配置，下次打开就会出现一个假的第 9 项。 */
-    checks: (r) => {
-      const list = typeof r.items === 'function' ? r.items() : (r.items || []);
-      return '<div class="st-row st-row-chks">' +
-        '<div class="st-chks-hd">' +
-        '<span class="st-k"' + (r.desc ? ' title="' + esc(r.desc) + '"' : '') + '>' +
-        esc(r.k) + '</span>' +
-        '<label class="st-chk st-chk-all"><input type="checkbox" data-all="' + r.f + '">' +
-        '<span>全选</span></label>' +
-        '</div>' +
-        '<div class="st-checks" data-f="' + r.f + '">' +
-        list.map(n =>
-          '<label class="st-chk"><input type="checkbox" data-n="' + esc(n) + '">' +
-          '<span>' + esc(n) + '</span></label>').join('') +
-        '</div></div>';
-    },
-
-    btn: (r) => row(r.k, btn(r.act, r.text), r.desc),
-
-    /* 只读展示：存储占用、诊断计数、版本号。同一行可以再挂几个按钮 */
+    /* 只读展示：存储占用、诊断计数、版本号。动作不再挂在这一行上（1.12.18）：
+       按钮一律上页标题右端，行里只留值。 */
     note: (r) => row(r.k,
-      '<span class="st-unit" data-f="' + r.f + '">—</span>' +
-      (r.btns || []).map(b => btn(b.act, b.text, b.hidden ? ' hidden' : '')).join(''), r.desc),
+      '<span class="st-unit" data-f="' + r.f + '">—</span>', r.desc),
 
     /* 配置文件落在哪：只报位置，不再挂两颗按钮——（1.12.13）导出 / 导入
        上移到备份组标题的右端，这一行就只剩"东西存在哪儿"这一个事实。
@@ -280,9 +258,11 @@
       panes: [
         {
           id: 'plan', title: '简报方案',
-          note: '标题栏的日 / 周切的就是这里：一个方案按序接起几个片段组，顺序即出稿顺序。',
-          /* 方案切换行（1.12.15）：左边决定编哪个方案（= 标题栏那颗日 / 周，
-             两处切的是同一件事），右边两个动作对这一份方案与它的片段组生效。 */
+          /* 页标题右端是这一页仅有的两颗动作（1.12.18）：以前它们跟在
+             日 / 周切换后面，占着正文第一行；按钮一律上标题栏，正文只留控件。 */
+          acts: [{ act: 'tplReset', text: '重置本组模板' }, { act: 'grpAdd', text: '新建片段组' }],
+          /* 方案切换行（1.12.15）：它决定现在编的是日方案还是周方案，
+             = 标题栏那颗日 / 周，两处切的是同一件事。 */
           rows: [
             {
               t: 'body',
@@ -290,13 +270,6 @@
                 '<span class="ht-seg st-tpseg" role="group" aria-label="简报方案">' +
                 '<button type="button" data-act="planSet" data-plan="day">日</button>' +
                 '<button type="button" data-act="planSet" data-plan="week">周</button>' +
-                '</span>' +
-                '<span class="st-tpacts">' +
-                /* 它是这一行里与「新建片段组」并排的一颗动作，所以照普通按钮画。
-                   （1.12.17）不再长按：长按只留给「恢复默认」那一颗；
-                   这一颗点第一下上膛、第二下动手，提示就写在页脚的提示条里。 */
-                btn('tplReset', '重置本组模板') +
-                btn('grpAdd', '新建片段组') +
                 '</span></div>'
             },
             /* 方案里的片段组（有序）与还没加入的组。
@@ -307,8 +280,10 @@
         },
         {
           id: 'group', title: '片段组',
-          note: '一组是固定打包在一起的几段模板：换一期只改字、不拆组。点方案列表里的组名就切到这里编它。',
-          /* 当前编辑的组：组名、周期、段数、组级动作，下面是这个组的段落卡片。 */
+          /* 「删除组」上标题栏（1.12.18）：它作用的对象就是标题下面那一行里
+             写着的当前组，按钮不必再贴在组名旁边。 */
+          acts: [{ act: 'grpDel', text: '删除组' }],
+          /* 当前编辑的组：组名、周期、段数，下面是这个组的段落卡片。 */
           rows: [
             {
               t: 'body',
@@ -319,7 +294,6 @@
         },
         {
           id: 'cas', title: '伤亡数据',
-          note: '这几个数是替换进模板句子的数字，留空则照抄平台值。日 / 周各填一套：一周的伤亡与今年以来累计不是同一个数。',
           rows: [
             /* 两套同时存在，这里只换"看得见哪一套"。切走的那套值留在自己的
                输入框里，保存时一并收走——切来切去不会丢数。 */
@@ -337,12 +311,15 @@
         },
         {
           id: 'geo', title: '区县口径',
-          note: '同一批数按什么名字写进正文：中心城区算哪几个区、起火原因点哪几类、渝北江北要不要并进两江。',
           rows: [
-            /* cfg 只用于对账（它绑的是 coreTowns），读写走 coreSel，不走 fill/collect 的循环 */
-            { k: '中心城区', t: 'picker', act: 'core', f: 'coreText', cfg: 'coreTowns' },
+            /* 三处多选（中心城区 / 起火原因 / 明细列）现在都是「一行一颗按钮 +
+               点开勾选」（1.12.18）：同一类设置只有一种长相。 */
             {
-              k: '起火原因', t: 'checks', f: 'causePick', cfg: 'causePick',
+              k: '中心城区', t: 'msel', f: 'coreTowns', cfg: 'coreTowns',
+              desc: '勾中的区算作中心城区；一个都不勾则正文不区分中心城区'
+            },
+            {
+              k: '起火原因', t: 'msel', f: 'causePick', cfg: 'causePick',
               items: HT.CAUSE_OPTIONS,
               desc: '勾选的原因按起数单列，其余并入「其他正在调查中」'
             },
@@ -367,27 +344,27 @@
          不必为了一个滑杆把整页设置清掉。 */
       panes: [
         {
-          id: 'nav', title: '设置导航', desc: '设置页左侧的分类树：主干线从分组折向分类名',
+          id: 'nav', title: '设置导航',
           acts: [{ act: 'uiReset', part: 'nav', text: '恢复本组' }],
           rows: uiPartRows('nav')
         },
         {
-          id: 'menu', title: '导出菜单', desc: '标题栏那颗 ⇩ 点开的两行：菜单从图标那一角长出来，高亮块在两行之间滑',
+          id: 'menu', title: '导出菜单',
           acts: [{ act: 'uiReset', part: 'menu', text: '恢复本组' }],
           rows: uiPartRows('menu')
         },
         {
-          id: 'hold', title: '长按按钮', desc: '「恢复默认 / 还原」这类不可撤销的动作：按住不放，液面推满才算确认',
+          id: 'hold', title: '长按按钮',
           acts: [{ act: 'uiReset', part: 'hold', text: '恢复本组' }],
           rows: uiPartRows('hold')
         },
         {
-          id: 'seg', title: '分段开关', desc: '标题栏的日 / 周：滑块在两格之间先拉长、再挤进目标格',
+          id: 'seg', title: '分段开关',
           acts: [{ act: 'uiReset', part: 'seg', text: '恢复本组' }],
           rows: uiPartRows('seg')
         },
         {
-          id: 'mark', title: '状态标记', desc: '标题栏那颗查询图标：静止是整圈，查询中转成一道弧，完成画对勾',
+          id: 'mark', title: '状态标记',
           acts: [{ act: 'uiReset', part: 'mark', text: '恢复本组' }],
           rows: uiPartRows('mark')
         }
@@ -395,7 +372,9 @@
     },
     {
       id: 'common', title: '面板',
-      note: '面板自己的行为：多久能再查一次、点外面收不收、下次开在哪儿。',
+      /* 复位位置是这一页唯一的动作，上标题栏（1.12.18）：按钮一律站标题右端，
+         正文只留可改的项。 */
+      acts: [{ act: 'panelReset', text: '复位位置' }],
       rows: [
         {
           k: '生成冷却', t: 'num', f: 'cooldownSec', cfg: 'cooldownSec',
@@ -407,8 +386,7 @@
           k: '专注时变淡', t: 'switch', f: 'focusDim', cfg: 'focusDim',
           desc: '专注时点到面板外，面板变淡而不收起，点回即恢复'
         },
-        { k: '记住位置', t: 'switch', f: 'rememberPos', cfg: 'rememberPos' },
-        { k: '复位位置', t: 'btn', act: 'panelReset', text: '复位' }
+        { k: '记住位置', t: 'switch', f: 'rememberPos', cfg: 'rememberPos' }
       ]
     },
     {
@@ -416,7 +394,6 @@
       /* 站点适配与面板行为是两件事：前者只影响网页上那个第三方浮标，
          后者影响面板自己。合成一组时，开关夹在"专注时变淡"和"记住位置"中间，
          读起来像同一类设置。 */
-      note: '只影响网页上那个第三方浮标，不动站点功能。',
       rows: [
         {
           k: '屏蔽浮标', t: 'switch', f: 'hideSiteFab', cfg: 'hideSiteFab',
@@ -430,10 +407,9 @@
          顺序就是列序（站点按字段清单的顺序出表，不认拖动后的次序）。
          与站点自己存的那份导出项互不影响：站点那份是账号级的，
          这份只归本机，改它不会动网页上的勾选。 */
-      note: '导出火灾清单时带哪几列；列序按本表从上到下，一列都不勾则不出文件。',
       rows: [
         {
-          k: '明细列', t: 'checks', f: 'exportCols', cfg: 'exportCols',
+          k: '明细列', t: 'msel', f: 'exportCols', cfg: 'exportCols',
           items: () => (HT.EXPORT ? HT.EXPORT.titles() : []),
           desc: '导出火灾清单带哪几列，列序按本表从上到下；一列都不勾则不出文件'
         }
@@ -484,12 +460,12 @@
                · 没同步成（断网、服务器忙）时露出「立即同步」；
                · 云端覆盖过本机时露出「还原」，退回归属那一份（只留一层）。
              开关「自动同步」不绑 cfg，它存在 cloudSync 那把键里。 */
-          acts: [{ act: 'syncRestore', text: '还原', hidden: true }],
+          acts: [
+            { act: 'syncNow', text: '立即同步', hidden: true },
+            { act: 'syncRestore', text: '还原', hidden: true }
+          ],
           rows: [
-            {
-              k: '同步', t: 'note', f: 'syncStat',
-              btns: [{ act: 'syncNow', text: '立即同步', hidden: true }]
-            },
+            { k: '同步', t: 'note', f: 'syncStat' },
             /* 「恢复点」（1.12.13）：云端覆盖本机之前，本机那份留的底。
                名字取备份行业的 restore point，与右上的「还原」是同一个词根。 */
             { k: '恢复点', t: 'note', f: 'syncPrev' },
@@ -506,15 +482,13 @@
              下载 / 复制地址在标题右端（1.12.13）：它们是"拿到新版"的两个动作，
              与新版本号是同一件事。 */
           acts: [
+            { act: 'updRetry', text: '重试', hidden: true },
             { act: 'updGet', text: '下载', hidden: true },
             { act: 'updCopy', text: '复制地址', hidden: true }
           ],
           rows: [
             { k: '当前', t: 'note', f: 'verLocal' },
-            {
-              k: '最新', t: 'note', f: 'verLatest',
-              btns: [{ act: 'updRetry', text: '重试', hidden: true }]
-            }
+            { k: '最新', t: 'note', f: 'verLatest' }
           ]
         }
       ]
@@ -529,13 +503,13 @@
       if (gp.panes && gp.panes.length) {
         gp.panes.forEach(p => out.push({
           gid: gp.id, id: p.id, key: gp.id + '.' + p.id,
-          title: p.title, note: p.note, desc: p.desc,
+          title: p.title,
           rows: p.rows || [], acts: p.acts
         }));
       } else {
         out.push({
           gid: gp.id, id: gp.id, key: gp.id,
-          title: gp.title, note: gp.note,
+          title: gp.title,
           rows: gp.rows || [], acts: gp.acts
         });
       }
@@ -560,7 +534,7 @@
     const first = list.length ? list[0].key : '';
     const out = ['<div class="st-body" data-casset="' + casSet + '" data-pane-cur="' + first + '">'];
 
-    /* 分类树（branched menu，1.12.17 按官网 CSS 档重做）。
+    /* 分类树（1.12.17 按官网 CSS 档重做，branched menu）。
        组里有几页就折几项，单页组本身是一颗叶子：叶子点一下就选中，
        带子页的组点一下只折叠——这是这套菜单的两种行为，混成一种
        （点了就选中第一页）会让人在"想收起来"时被带着换了页。
@@ -610,8 +584,6 @@
       } else {
         out.push('<h3>' + esc(p.title) + '</h3>');
       }
-      const say = p.note || p.desc;
-      if (say) out.push('<p class="st-note">' + esc(say) + '</p>');
       (p.rows || []).forEach(r => {
         const on = r.on !== undefined ? r.on : ((r.cfg && base) ? base[r.cfg] !== false : undefined);
         let html = RENDER[r.t](r, on);
@@ -642,7 +614,7 @@
      平铺键，所以单独给出：fill / collect 按 part + key 组装。 */
   const uiRows = () => rows().filter(r => r.part);
 
-  const BINDABLE_TYPES = { switch: 1, num: 1, text: 1, checks: 1 };
+  const BINDABLE_TYPES = { switch: 1, num: 1, text: 1, msel: 1 };
   const bindable = () => rows().filter(r => r.cfg && BINDABLE_TYPES[r.t]);
 
   /* ── 配置键归档 ─────────────────────────────────────────
