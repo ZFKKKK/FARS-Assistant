@@ -203,9 +203,9 @@
       items.forEach(it => {
         const d = HT.el('div', 'ht-item');
         d.dataset.label = it.label;
-        /* 这一段的来历（'day' / 'week'）。周模式默认同时出周模板与日模板，
-           两套标题可能都叫「警情数据」，界面上分不出谁是谁；
-           这个属性不显示，但自检与调试能一眼看出"这 6 段是哪两套拼的"。 */
+        /* 这一段属于哪一套（'day' / 'week'）。一期只出一份组合，正常情况下
+           一屏里只有一种值；这个属性不显示，是给自检用的——出了两套就说明
+           某处又按组拼了一回（1.13.0 起组合是唯一真源）。 */
         if (it.set) d.dataset.set = it.set;
         const lb = HT.el('div', 'lb');
 

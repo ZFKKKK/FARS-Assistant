@@ -128,10 +128,14 @@
     /* 分类树的分支线是算出来的（每组项数不同），页面画完才能排——
        挂上之后改行高 / 字号会自己重排（uikit 里挂了 ResizeObserver）。 */
     if (navBox && HT.mountNav) HT.mountNav(navBox);
-    /* 首屏已经由 schema 画成「第一页 + 它所在的分组展开」，
-       这里只把当前页记下来，免得第一次 fill 时又切一遍（那会把编辑器的
-       入场动效重放一次）。 */
-    let curPane = (bodyBox && bodyBox.getAttribute('data-pane-cur')) || '';
+    /* 初值必须是**空**的。`markPane` 头一句是"同一个 key 就早退"，
+       若从 DOM 上把 `data-pane-cur` 读进来，等于宣告"已经标过了"，
+       首屏那次标记（展开所在分组、把导轨标记条滑到位）会被整个跳过——
+       表现是"点齿轮进来，左边一条分组都没展开、树上也没有标记条"。
+       schema 画出来的 `data-pane-cur` / `is-on` 只保证"看着像选中了第一页"，
+       树上的展开与标记条是 `markPane` 的活，跳过就没有。
+       另外 `.ht-set` 的 DOM 是跨"打开 / 关闭"复用的，所以每次打开都要重标。 */
+    let curPane = '';
     const firstPaneKey = () => {
       const all = HT.SETTINGS && HT.SETTINGS.panes ? HT.SETTINGS.panes() : [];
       return all.length ? all[0].key : '';
@@ -466,8 +470,11 @@
       } else if (ed) {
         ed.load([]);
       }
-      /* 十五页铺开在一页里：先冲一次导航（首屏那一项 + 树上的标记条） */
-      markPane(curPane || firstPaneKey());
+      /* 十五页铺开在一页里：先冲一次导航（首屏那一项 + 树上的标记条）。
+         先把 curPane 清掉——这一块 DOM 是跨"打开 / 关闭"复用的，上一次在树里
+         点过的折叠状态还留着，不清就会把上次的折叠当成这次的首屏。 */
+      curPane = '';
+      markPane(firstPaneKey());
       msg('');
     }
 
