@@ -267,41 +267,39 @@
    * @param {object} cfg normalizeCfg 之后的配置
    */
   /**
-   * 这一轮的模板从哪来（1.12.15 三层结构）。
+   * 这一轮的模板从哪来（1.13.0 两层结构）。
    *
-   *   原子模板 → 片段组 → 简报方案
+   *   原子模板 → 简报组合
    *
-   * 出稿时由 report 按方案接起若干**片段组**，每个组各交一份模板列表。
-   * 组自带周期：它决定这一组按哪个窗口取数（周套件取周窗口、日套件取日窗口），
-   * 方案只决定"接哪些、谁在前"。所以这里的入参是**组**，不是"日 / 周"。
+   * 出稿时由 report 按 pick 取**一个组合**，组合直接交出一串模板。
+   * 组合自带周期，它决定这些段按哪个窗口取数。
    *
    * ref 允许四种写法，都是为了兼容旧调用：
-   *   · 组对象            —— report 传进来的，正常路径
-   *   · 组 id              —— 设置页预览、按 id 取
-   *   · 'day' / 'week'    —— 旧调用（verify 与几处老代码），取该周期第一个组
-   *   · 省略              —— 取 cfg.period 那个周期的第一个组
+   *   · 组合对象          —— report 传进来的，正常路径
+   *   · 组合 id            —— 设置页预览、按 id 取
+   *   · 'day' / 'week'    —— 旧调用（verify 与几处老代码），取该周期选中的那个
+   *   · 省略              —— 取 cfg.period 那个周期选中的那个
    */
-  function groupOf(cfg, ref) {
-    const gs = (cfg && Array.isArray(cfg.groups) && cfg.groups.length) ? cfg.groups : [];
+  function comboRef(cfg, ref) {
+    const cs = (cfg && Array.isArray(cfg.combos) && cfg.combos.length) ? cfg.combos : [];
     if (ref && typeof ref === 'object') return ref;
     if (typeof ref === 'string' && ref && ref !== 'day' && ref !== 'week') {
-      const byId = gs.filter(g => g.id === ref)[0];
+      const byId = cs.filter(c => c.id === ref)[0];
       if (byId) return byId;
     }
+    if (cfg && HT.comboOf) return HT.comboOf(cfg, (ref === 'week' || ref === 'day') ? ref : undefined);
     const p = (ref === 'week' || ref === 'day') ? ref
       : (cfg && cfg.period === 'week' ? 'week' : 'day');
-    return gs.filter(g => g.period === p)[0] || gs[0] || null;
+    return cs.filter(c => c.period === p)[0] || cs[0] || null;
   }
 
-  /** 取这一组的模板列表。组认不出来时退回到派生视图（cfg.templates），
-   *  那是 normalizeCfg 从第一个日组抄出来的，至少不会是空稿。 */
+  /** 取这个组合的模板列表。组合认不出来时退回出厂模板，至少不会是空稿。 */
   function tplListOf(cfg, ref) {
-    const g = groupOf(cfg, ref);
-    if (g && Array.isArray(g.tpls)) return g.tpls;
+    const c = comboRef(cfg, ref);
+    if (c && Array.isArray(c.tpls)) return c.tpls;
     if (!cfg) return HT.DEFAULT_TEMPLATES || [];
     const week = ref === 'week' || (!ref && cfg.period === 'week');
-    return (week ? cfg.weekTemplates : cfg.templates)
-      || (week ? HT.DEFAULT_WEEK_TEMPLATES : HT.DEFAULT_TEMPLATES) || [];
+    return (week ? HT.DEFAULT_WEEK_TEMPLATES : HT.DEFAULT_TEMPLATES) || [];
   }
 
   function buildSegments(cfg, ref) {
@@ -323,6 +321,6 @@
   Object.assign(HT, {
     AUTO, TYPE_DEFS, yoyWord,
     dirOf, yoyDirWord, yoyPlain,
-    tplListOf, groupOf, buildSegments
+    tplListOf, comboRef, groupOf: comboRef, buildSegments
   });
 })(typeof window !== 'undefined' ? window : globalThis);

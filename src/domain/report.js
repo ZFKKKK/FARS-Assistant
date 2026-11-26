@@ -663,29 +663,27 @@
   /**
    * 跑**一套**模板：一种周期、一个窗口、一份数据。
    *
-   * （1.12.13）从 run 里拆出来：周模式可能同时要出周模板与日模板两套
-   * （见 config.js 的「输出组合」），两套的窗口不同、数也不同，必须各取各的。
-   * 这里只管一套，排队与合并交给下面的 run——单套时那条路与拆之前逐字相同。
+   * （1.13.0）一个组合一次出稿：组合自带周期，所以这里只需要一种窗口。
+   * 「周报也报当日」是**周组合自己**带着那几段，不再靠"周方案接日套件"。
    *
    * @param {object} opts  run 的入参（now / onProgress / …）
-   * @param {object} group 这一组是谁：{id, name, period, tpls}（片段组）
+   * @param {object} combo 这一期是哪个组合：{id, name, period, tpls}
    * @param {object} base  normalize 过的配置（period 已由 run 定成主周期）
    */
-  async function runOne(opts, group, base) {
+  async function runOne(opts, combo, base) {
     const o = opts || {};
     const now = o.now || new Date();
-    /* 周期跟着**组**走，不跟方案：周方案里接了一个日套件，那一组必须按日窗口
-       取数、按日措辞写。方案周期只用于主窗口与校验口径（见 run）。 */
-    const period = group && group.period === 'week' ? 'week' : 'day';
+    /* 周期跟着**组合**走：每个组合从头到尾按一种窗口取数，
+       改成"段落各带周期"会让同一份稿子里出现两种口径的日期说法。 */
+    const period = combo && combo.period === 'week' ? 'week' : 'day';
     /* period 必须写回 cfg：字段按它算窗口，校验措辞也读它。
-       少写这一句的表现是「点了每周，出来的还是日报那四段」——多套时更糟：
-       日那一套会照着周报的措辞写，而窗口是当日的。 */
+       少写这一句的表现是「点了每周，出来的还是日报那四段」。 */
     const cfg = base.period === period ? base
       : HT.normalizeCfg(Object.assign({}, base, { period }));
-    /* 按 id 在归一化后的配置里重新取一次组：base 可能是旧对象，
-       而 repaint / 多套合并都要用归一化后的那份正文。 */
-    const gid = group && group.id;
-    const g = (gid && (cfg.groups || []).filter(x => x.id === gid)[0]) || group;
+    /* 按 id 在归一化后的配置里重新取一次组合：base 可能是旧对象，
+       而 repaint 要用归一化后的那份正文。组合被删了才用传进来的那份。 */
+    const gid = combo && combo.id;
+    const g = (gid && (cfg.combos || []).filter(x => x.id === gid)[0]) || combo;
     const W = HT.buildWindows(now, cfg, period);
     /* 段落 = 这一组模板里打开的那几段；模板内容用不到的数据源不会被请求 */
     const segs = HT.buildSegments(cfg, g);
@@ -977,8 +975,8 @@
          取数时的段落表，设置里调了顺序、增删了段落、改了标题、关了某一段，
          它一样都不知道。表现是"调完顺序点保存，稿子一动不动"，看着像保存没生效，
          其实配置早就存进去了。重建只改"怎么排、怎么写"，D 里的数一个都不动。
-         重建要**按组 id**取（不是按周期）：多套时 cfg2.period 是主周期，
-         照它取会把日那一套重建成周组。组被删了才落到同周期第一个组。
+         重建要**按组合 id**取（不是按周期）：cfg2.period 可能刚被切走，
+         照它取会把周组合重建成日组合。组合被删了才落到同周期第一个。
          新模板若引用了这次没取的字段，buildContext 拿不到就会留空并在校验里报出来——
          要真补数得点一次生成，那是另一件事，这里不假装能替它做。 */
       const segs2 = HT.buildSegments(cfg2, gid);
@@ -1119,102 +1117,22 @@
     const period = (o.period || base0.period) === 'week' ? 'week' : 'day';
     const cfg = period === base0.period ? base0
       : HT.normalizeCfg(Object.assign({}, base0, { period }));
-    const groups = HT.planGroups(cfg, period);
+    /* 一次出稿只有一个组合（1.13.0）：组合自带周期，所以没有"两套窗口"
+       这件事了，「周报也报当日」是周组合自己带着那几段。 */
+    const combo = HT.comboOf(cfg, period);
     const reqStart = HT.requestCount();
-
-    /* 单组是常态（日模式默认就一组）：走原路，不额外包一层，
-       逐字保持（1.12.12）的行为与返回结构。 */
-    if (groups.length === 1) {
-      const one = groups[0];
-      const r = await runOne(o, one, cfg);
-      r.items.forEach(it => {
-        it.set = one.period; it.gid = one.id; it.key = one.id + '/' + it.key;
-      });
-      r.meta.requests = HT.requestCount() - reqStart;
-      r.meta.sets = [one.period];
-      r.meta.groups = [one.id];
-      return r;
-    }
-
-    let done = 0;
-    const parts = [];
-    for (let k = 0; k < groups.length; k++) {
-      const st = groups[k];
-      const r = await runOne(Object.assign({}, o, {
-        onProgress: (i, n, label) => {
-          if (o.onProgress) o.onProgress(done + i, done + n, label);
-        }
-      }), st, cfg);
-      done += r.steps || 0;
-      r.gid = st.id;
-      parts.push(r);
-    }
-
-    const tag = (p, it) => Object.assign({}, it, {
-      set: p.window.period, gid: p.gid, key: p.gid + '/' + it.key
-    });
-    const items = [];
-    parts.forEach(p => p.items.forEach(it => items.push(tag(p, it))));
-    items.forEach((it, k) => { it.i = k; });
-
-    const main = parts[0];
-    const notices = [];
-    const sources = [];
-    const times = Object.create(null);
-    let slow = null;
-    parts.forEach(p => {
-      (p.meta.notices || []).forEach(x => { if (notices.indexOf(x) < 0) notices.push(x); });
-      (p.meta.sources || []).forEach(x => { if (sources.indexOf(x) < 0) sources.push(x); });
-      Object.keys(p.meta.times || {}).forEach(x => { times[x] = p.meta.times[x]; });
-      if (p.meta.slow && (!slow || p.meta.slow.ms > slow.ms)) slow = p.meta.slow;
-    });
-
-    /* 设置页保存后的重排：每组各自用同一批数重算，再按同样的规则合并。
-       方案本身变了（接了别的组 / 换了组序）这里不处理——那要重新取数，
-       下次点查询才是它生效的时刻。 */
-    const repaint = (newCfg, newW) => {
-      const cfg2 = HT.normalizeCfg(newCfg || cfg);
-      /* 每组都要用自己的周期与窗口重算：
-         · 周期——repaint 里会把 period 钉回"这一组"的周期，传主周期的 cfg
-           进去，日组就会拿周报模板重建（周报的措辞 + 日窗口的数）；
-         · 窗口——面板传进来的是主组的窗口，日组照抄会把"截至…"写成周窗口。
-         所以这里按各组的 period 现算一次。newW 只用来取"按哪一刻算"。 */
-      const atOf = wn => {
-        try {
-          const d = wn && wn.DAY && (wn.DAY.e || wn.DAY.s);
-          const t = d ? (d.getTime ? d.getTime() : new Date(d).getTime()) : NaN;
-          return Number.isFinite(t) ? new Date(t) : new Date();
-        } catch (e) { return new Date(); }
-      };
-      const at = atOf(newW);
-      const outs = parts.map(p => {
-        const set = p.window.period;
-        const cSet = cfg2.period === set ? cfg2
-          : HT.normalizeCfg(Object.assign({}, cfg2, { period: set }));
-        let w = null;
-        try { w = HT.buildWindows(at, cSet, set); } catch (e) { w = null; }
-        return p.repaint(cSet, w);
-      });
-      const list = [];
-      outs.forEach((x, k) => x.items.forEach(it => list.push(tag(parts[k], it))));
-      list.forEach((it, k) => { it.i = k; });
-      return { items: list, checks: outs[0].checks, summary: outs[0].summary };
-    };
-
-    return {
-      items,
-      checks: main.checks,
-      summary: main.summary,
-      repaint,
-      cross: main.cross,
-      window: main.window,
-      meta: Object.assign({}, main.meta, {
-        requests: HT.requestCount() - reqStart,
-        notices, sources, times, slow,
-        sets: HT.setsOf(cfg, period),
-        groups: parts.map(p => p.gid)
-      })
-    };
+    const r = await runOne(o, combo, cfg);
+    const cid = (combo && combo.id) || '';
+    /* key 前缀用**组合 id**：同一份段文字可能在日、周两个组合里各有一份，
+       前缀相同的话面板重建时会拿错那一份。 */
+    r.items.forEach(it => { it.set = period; it.gid = cid; it.key = cid + '/' + it.key; });
+    r.meta.requests = HT.requestCount() - reqStart;
+    r.meta.sets = HT.setsOf(cfg, period);
+    r.meta.combo = cid;
+    /* meta.groups 这个名字（1.12.x 留下的）读的人已经没有了，
+       但诊断日志按它写过几版，留个别名不再多一层字段。 */
+    r.meta.groups = cid ? [cid] : [];
+    return r;
   }
 
   Object.assign(HT, { run, buildContext });

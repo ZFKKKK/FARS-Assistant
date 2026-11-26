@@ -191,6 +191,7 @@
     el.style.setProperty('--ui-seg-h', px(s.size));
     el.style.setProperty('--ui-seg-r', px(s.radius));
     el.style.setProperty('--ui-seg-in', px(s.inset));
+    el.style.setProperty('--ui-seg-pad', px(s.pad));
     el.style.setProperty('--ui-seg-stretch', String(s.stretch));
     el.style.setProperty('--ui-seg-squash', px(s.squash));
     el.style.setProperty('--ui-seg-speed', String(s.speed));

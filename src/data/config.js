@@ -113,9 +113,9 @@
   const NSEG = 4;
   /** 模板上限：面板标题用 ①–⑥，再多就没有编号可用了 */
   const MAX_TPL = 6;
-  /** 片段组上限（1.12.15）：方案列表一屏放得下、也拦住"一组一段"的误用。
-   *  组是用来固化"哪几段永远在一起"的，多于这个数就该先合并。 */
-  const MAX_GROUPS = 8;
+  /** 组合上限（1.13.0）：一屏放得下、也拦住"一个组合一段"的误用。
+   *  组合是一份完整的稿子，多于这个数就该想想是不是该合并。 */
+  const MAX_COMBOS = 8;
   /** 自动成文库的四个键，见 domain/segments.js */
   const AUTO_KEYS = ['brief', 'day', 'detail', 'ytd'];
 
@@ -227,40 +227,37 @@
     }
   ];
 
-  /* ── 片段组与简报方案（1.12.15）────────────────────────────
-     出稿结构从"日模板 / 周模板两套"升级成三层：
+  /* ── 简报组合（1.13.0）──────────────────────────────────────
+     出稿结构只有两层：
 
        原子模板  单段文字（{id, title, on, text}）——编辑器里那张卡片
-       片段组    若干原子模板的固定打包；可命名、可调组内顺序；组自带周期
-       简报方案  周期（日 / 周）+ 按序引用若干个片段组
+       简报组合  一个名字 + 一个周期（日 / 周）+ **自己的一串段落**
 
-     为什么要有"组"这一层：把模板全摊成一张平铺清单时，"周报也要报当日"
-     只能靠勾选拼出来，而实际工作是**几个固定套件**——日基础套件、周基础套件，
-     偶尔加一个专项套件——每期只决定把哪几个套件接起来。
-     组把"哪些段永远在一起"固化下来，方案只回答"这一期接哪几个、谁在前"。
+     组合是（1.12.15）那套「片段组 + 简报方案」的合体：组带着段落、方案带着
+     "接哪几组"，两件事本来就该由同一个人一次决定。分开之后，想改周报的
+     一段话，要在方案页与组页之间来回跳，还得先想清楚"这段属于组还是属于方案"。
 
-     为什么不把周期只放在方案上：一个方案可以引用不同周期的组
-     （周方案 = 周套件 + 日套件）。取数窗口必须跟着**组**走，否则日套件
-     会拿周窗口的数去填"今日"那几句。方案的周期只决定主窗口与校验口径
-     （见 report.js 的 run）。 */
-  const DEFAULT_GROUPS = [
+     周期放在组合上（而不是段落上）：一个组合从头到尾按一种窗口取数，
+     周报要报当日，就把当日那几段**放进周组合**——它在周窗口下取数，
+     W.DAY 仍然是条件时间那一天，与 1.12.x 的"周方案接日套件"结果一致。
+     代价是周组合里那几段是独立的一份（改日报不会动到周报），
+     这是"以组合为主体"必须接受的：组合是一份完整的稿子，不是共享片段的拼接。
+
+     同周期可以有多个组合（比如「日常简报」与「专项简报」），
+     标题栏那颗日 / 周切的是"该周期当前选中的那一个"（cfg.pick）。 */
+  const DEFAULT_COMBOS = [
     {
-      id: 'g-day', name: '日基础套件', period: 'day',
-      tpls: DEFAULT_TEMPLATES
+      id: 'c-day', name: '日常简报', period: 'day',
+      tpls: DEFAULT_TEMPLATES.map(t => Object.assign({}, t))
     },
     {
-      id: 'g-week', name: '周基础套件', period: 'week',
-      tpls: DEFAULT_WEEK_TEMPLATES
+      /* 周报 = 本周两段 + 当日四段：周日与周一这两天既要报本周、也要报当日，
+         这是原来的手工流程，也是旧「周方案接周套件 + 日套件」的结果。
+         两段周报文字在前、四段当日文字在后，与旧拼接顺序逐段一致。 */
+      id: 'c-week', name: '周报', period: 'week',
+      tpls: DEFAULT_WEEK_TEMPLATES.concat(DEFAULT_TEMPLATES).map(t => Object.assign({}, t))
     }
   ];
-
-  /* 方案不单独命名：日 / 周本身就是名字，多一个名字只多一处要同步。
-     week 默认接两个组、周套件在前——周报那两天（周日与周一）
-     既要报本周、也要报当日，这是原来的手工流程。 */
-  const DEFAULT_PLANS = {
-    day: { groups: ['g-day'] },
-    week: { groups: ['g-week', 'g-day'] }
-  };
 
   /* ── 界面参数（1.12.16）──────────────────────────────────────
      设置页左侧分类树、标题栏的日 / 周开关、导出菜单、查询图标和
@@ -316,6 +313,9 @@
         { f: 'size', k: '高度', unit: 'px', min: 20, max: 32, step: 1, def: 24, desc: '整条开关的高度；标题栏那一行只有 24 的位置' },
         { f: 'radius', k: '圆角', unit: 'px', min: 4, max: 14, step: 1, def: 8, desc: '轨道圆角；滑块比它小一圈，才同心' },
         { f: 'inset', k: '内边距', unit: 'px', min: 1, max: 6, step: 1, def: 2, desc: '滑块与轨道边缘之间的空隙' },
+        /* （1.13.0）格宽：一颗按钮左右各留多少。原来写死 2px，两个字挤成
+           一条 36px 的小条，用户提"太窄太挤"。默认 10 = 一颗 32px 宽。 */
+        { f: 'pad', k: '格宽', unit: 'px', min: 2, max: 18, step: 1, def: 10, desc: '每颗按钮左右各留的空；太小了「日 / 周」挤成一条' },
         { f: 'stretch', k: '拉伸', unit: '%', min: 0, max: 160, step: 5, def: 100, desc: '换项时滑块先横跨新旧两格再收回；0 = 纯平移' },
         { f: 'squash', k: '回弹', unit: 'px', min: 0, max: 8, step: 1, def: 3, desc: '滑块末端越过目标格再弹回来的距离' },
         { f: 'speed', k: '速度', unit: '×', min: 0.25, max: 2, step: 0.05, def: 1, desc: '整体快慢，1 是标准速度' }
@@ -426,16 +426,15 @@
     /* 手填的基准时间，'YYYY-MM-DDTHH:MM:SS' 本地时间；空串 = 自动。
        它是取数的右端：当日窗口 = 它往前推 24 小时，YTD 与同比也都以它为准。 */
     baseAt: '',
-    /* 片段组与简报方案（1.12.15）：模板的唯一真源。
-       出稿结构 = 方案按序接起若干组，每组再展开成若干原子模板。
-       templates / weekTemplates 不再单独存：它们是 normalizeCfg 派生的视图
-       （第一个日组 / 周组的 tpls），只为导出兼容与旧调用方保留。 */
-    groups: DEFAULT_GROUPS,
-    plans: DEFAULT_PLANS,
+    /* 简报组合（1.13.0）：模板的唯一真源。每个组合自带周期与一串段落，
+       出稿 = 取当前周期的那个组合，按段落顺序渲染。 */
+    combos: DEFAULT_COMBOS,
+    /* 每个周期当前选中的组合 id（同周期可以有多个组合）。
+       标题栏那颗日 / 周切的就是这个：day 取 pick.day，week 取 pick.week。
+       归一化时校验它指向的组合真的存在、且周期对得上，否则回落到该周期第一个。 */
+    pick: { day: 'c-day', week: 'c-week' },
     /* 面板上的统计周期：day = 每日（滚动 24 小时），week = 每周（周一 0 时至条件时间）。
-       记在配置里是为了下次打开还停在原来的周期——出周报那两天不必每次再切一次。
-       标题栏那颗日 / 周按钮切的就是**简报方案**（plans 里的哪一个），
-       不是单独的一份模板。 */
+       记在配置里是为了下次打开还停在原来的周期——出周报那两天不必每次再切一次。 */
     period: 'day',
     shortTown: true,                     // 区域用简称
     /* 渝北、江北并入两江：系统里三个区域是分开的（取数、统计都不动），
@@ -677,41 +676,48 @@
     return a;
   }
 
-  /* ── 片段组 / 简报方案：归约与解析（1.12.15）────────────────
-     组 id 只认这套字符：它要进段落的 key（'g-day/t1'）与方案数组，
-     带空格、顿号、斜杠会让"这是哪个组"说不清，也会把 key 拆坏。 */
-  const GID_OK = /^[A-Za-z0-9_-]{1,24}$/;
+  /* ── 简报组合：归约与解析（1.13.0）────────────────────────
+     组合 id 只认这套字符：它要进段落的 key（'c-day/t1'）与 pick，
+     带空格、顿号、斜杠会让"这是哪个组合"说不清，也会把 key 拆坏。 */
+  const CID_OK = /^[A-Za-z0-9_-]{1,24}$/;
 
-  /** 组名：压掉连续空白、截 12 字（设置页那一行放不下更多），空则给个中性名 */
-  const normGroupName = v => {
+  /** 组合名：压掉连续空白、截 12 字（设置页那一行放不下更多），空则给个中性名 */
+  const normComboName = v => {
     const s = String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, 12);
-    return s || '未命名套件';
+    return s || '未命名组合';
   };
 
-  /** 一个组：周期只认 day / week，正文交回 normTemplates——
-   *  占位符迁移、标题别名、开关兜底都在那里，这里只补组自己的两件事。 */
-  const normGroup = (g, i, up) => {
-    const period = g && g.period === 'week' ? 'week' : 'day';
-    const id = g && GID_OK.test(String(g.id || '')) ? String(g.id) : ('g-' + (i + 1));
+  /** 一个组合：周期只认 day / week，正文交回 normTemplates——
+   *  占位符迁移、标题别名、开关兜底都在那里，这里只补组合自己的两件事。 */
+  const normCombo = (c, i, up) => {
+    const period = c && c.period === 'week' ? 'week' : 'day';
+    const id = c && CID_OK.test(String(c.id || '')) ? String(c.id) : ('c-' + (i + 1));
     return {
       id,
-      name: normGroupName(g && g.name),
+      name: normComboName(c && c.name),
       period,
-      tpls: normTemplates(g && g.tpls, null, !!(up && period === 'day'),
+      /* legacy 只在"读到的是更早那版、段落还是空"时有用（0.8 的勾选数组），
+         normTemplates 里那条 `legacy[i] → on` 的迁移就是为它留的。 */
+      tpls: normTemplates(c && c.tpls, c && c.legacy, !!(up && period === 'day'),
         period === 'week' ? DEFAULT_WEEK_TEMPLATES : DEFAULT_TEMPLATES)
     };
   };
 
-  /** 组列表：丢掉认不出的项、撞 id 的加后缀；一组都没有则回落到出厂两组。
-   *  为什么允许"一组都没有"走到回落：那是配置被写坏（或从更早的形态导入），
-   *  这时给回出厂结构，比让面板拿一个空数组去取数更容易查。 */
-  const normGroups = (raw, up) => {
+  const freshCombos = () => DEFAULT_COMBOS.map(c => ({
+    id: c.id, name: c.name, period: c.period,
+    tpls: c.tpls.map(t => Object.assign({}, t))
+  }));
+
+  /** 组合列表：丢掉认不出的项、撞 id 的加后缀；一个都没有则回落到出厂两个。
+   *  并且**每个周期至少留一个**：标题栏那两颗按钮不能有任何一颗切到空稿——
+   *  「切到日结果什么都没有」是最难查的一种。 */
+  const normCombos = (raw, up) => {
     const list = Array.isArray(raw) ? raw : [];
     const out = [];
-    const seen = {};
-    list.forEach((g, i) => {
-      if (!g || typeof g !== 'object') return;
-      const one = normGroup(g, i, up);
+    const seen = Object.create(null);
+    list.forEach((c, i) => {
+      if (!c || typeof c !== 'object') return;
+      const one = normCombo(c, i, up);
       let id = one.id;
       let k = 2;
       while (seen[id]) id = one.id + '-' + (k++);
@@ -719,91 +725,136 @@
       seen[id] = 1;
       out.push(one);
     });
-    if (!out.length) {
-      return DEFAULT_GROUPS.map(g => ({
-        id: g.id, name: g.name, period: g.period,
-        tpls: g.tpls.map(t => Object.assign({}, t))
-      }));
-    }
+    if (!out.length) return freshCombos();
+    ['day', 'week'].forEach(p => {
+      if (out.some(c => c.period === p)) return;
+      const d = DEFAULT_COMBOS.filter(c => c.period === p)[0];
+      if (!d) return;
+      let id = d.id;
+      let k = 2;
+      while (seen[id]) id = d.id + '-' + (k++);
+      seen[id] = 1;
+      out.push({ id, name: d.name, period: p, tpls: d.tpls.map(t => Object.assign({}, t)) });
+    });
     return out;
   };
 
-  /** 方案：只留"这一份组列表里真的存在"的 id，去重保序（顺序即出稿顺序）。
-   *  一个组都没接 → 回落到这个周期自己的组。理由与旧「输出组合」一致：
-   *  出空稿比出默认稿更难查——界面上什么都没有时，人只会看到一片空白。 */
-  const normPlans = (raw, groups) => {
-    const ids = {};
-    groups.forEach(g => { ids[g.id] = 1; });
-    const one = (p, dflt) => {
-      const list = (p && Array.isArray(p.groups) ? p.groups : [])
-        .map(x => String(x == null ? '' : x).trim())
-        .filter(x => ids[x]);
-      const out = [];
-      list.forEach(x => { if (out.indexOf(x) < 0) out.push(x); });
-      if (out.length) return { groups: out };
-      const own = groups.filter(g => g.period === dflt)[0] || groups[0];
-      return { groups: own ? [own.id] : [] };
-    };
-    return { day: one(raw && raw.day, 'day'), week: one(raw && raw.week, 'week') };
-  };
-
-  /** 旧版（1.12.13）的「输出组合」（'week、day'）→ 方案里的组 id 列表。
-   *  只认那两个旧套名：别的写法是手改出来的，一律当没写。 */
-  const legacyPlans = c => {
-    if (!c || (c.daySets == null && c.weekSets == null)) return null;
-    const conv = v => {
-      const out = [];
-      String(v == null ? '' : v).split(/[、,，;；\s]+/).forEach(x => {
-        const id = x === 'week' ? 'g-week' : x === 'day' ? 'g-day' : '';
-        if (id && out.indexOf(id) < 0) out.push(id);
-      });
-      return { groups: out };
-    };
-    return { day: conv(c.daySets), week: conv(c.weekSets) };
-  };
-
-  /** 这一期按方案接哪几个组（有序）。period 是面板当前周期。
-   *  这是 run 的入口：**组**决定取数窗口，方案只决定接哪些、谁在前。
+  /** 旧形态 → 组合。三条来源（只在升级时走一次，读完就变成 combos）：
    *
-   *  名字里带 plan 而不是叫 groupsOf：render.js 已经有一个 `HT.groupsOf`
-   *  （字段目录的分组，参数是分类名）。同名的话后加载的那份会把这份覆盖掉，
-   *  表现是"方案解析永远返回空组"——查询时报一句不相干的 'checks' 不是函数，
-   *  而两个文件单独看都对。 */
-  const planGroups = (cfg, period) => {
-    const p = period === 'week' ? 'week' : 'day';
-    const gs = (cfg && Array.isArray(cfg.groups) && cfg.groups.length) ? cfg.groups : DEFAULT_GROUPS;
-    const plan = (cfg && cfg.plans && cfg.plans[p]) || DEFAULT_PLANS[p];
+   *   ① （1.12.15）~（1.12.18）：groups + plans。
+   *      方案按序接的组**合成一个组合**（周方案 = 周套件 + 日套件 → 周组合六段）；
+   *      方案没接到的组各自成一个组合、名字用组名——升级时不能悄悄删掉别人的稿子。
+   *   ② （1.12.12） 及以前：templates + weekTemplates（还有更早的 daySets / weekSets）。
+   *      weekSets 里写着 day 的，周组合要带上日那几段，那是那时默认值的含义。
+   *   ③ 全空（新装 / 恢复默认传入空对象）：出厂两个组合。
+   *
+   *  这里只拼结构，不做归一化——normCombos 会统一过一遍 normTemplates。 */
+  const combosFromLegacy = c => {
+    const groups = (c && Array.isArray(c.groups) ? c.groups : [])
+      .filter(g => g && typeof g === 'object');
     const out = [];
-    ((plan && plan.groups) || []).forEach(id => {
-      const g = gs.filter(x => x.id === id)[0];
-      if (g && out.indexOf(g) < 0) out.push(g);
-    });
-    if (!out.length) {
-      const own = gs.filter(g => g.period === p)[0] || gs[0];
-      if (own) out.push(own);
+    const add = (id, name, period, tpls, legacy) => {
+      const one = { id, name, period, tpls: Array.isArray(tpls) ? tpls.slice() : [] };
+      if (Array.isArray(legacy)) one.legacy = legacy;
+      out.push(one);
+    };
+    if (groups.length) {
+      /* absorbed：这个组已经进了哪一份组合（只用于"没被任何方案接到的组"那条兜底）。
+         local：**这一份组合里**有没有接过它——同一个组可以同时出现在日方案与
+         周方案里（出厂值就是"周方案接周套件 + 日套件"），跨周期不该算重复。 */
+      const absorbed = Object.create(null);
+      ['day', 'week'].forEach(p => {
+        const plan = c && c.plans && c.plans[p] && Array.isArray(c.plans[p].groups)
+          ? c.plans[p].groups : null;
+        /* 没写方案（或方案里一个组都不剩）→ 这个周期自己的第一个组 */
+        const ids = (plan && plan.length) ? plan
+          : groups.filter(g => (g.period === 'week' ? 'week' : 'day') === p)
+            .slice(0, 1).map(g => g.id);
+        const tpls = [];
+        const local = Object.create(null);
+        ids.forEach(id => {
+          const g = groups.filter(x => x.id === id)[0];
+          if (!g || local[g.id]) return;
+          local[g.id] = 1;
+          absorbed[g.id] = 1;
+          (Array.isArray(g.tpls) ? g.tpls : []).forEach(t => tpls.push(t));
+        });
+        if (!tpls.length) return;
+        add(p === 'week' ? 'c-week' : 'c-day', p === 'week' ? '周报' : '日常简报', p, tpls);
+      });
+      groups.forEach(g => {
+        if (absorbed[g.id]) return;
+        const p = g.period === 'week' ? 'week' : 'day';
+        add('c-x' + (out.length + 1), normComboName(g.name), p, g.tpls);
+      });
+      if (out.length) return out;
     }
+    /* 全空（新装 / 恢复默认传空对象）：交给 normCombos 回落到出厂那两份。
+       不在这里拼一份 weekT 为空的周报——那会得到"只有两段周报、没有当日"，
+       而（1.13.0）的出厂周报是六段。 */
+    const none = t => !(Array.isArray(t) && t.length);
+    if (none(c && c.templates) && none(c && c.weekTemplates)) return out;
+    const clone = a => a.map(t => Object.assign({}, t));
+    const dayT = none(c && c.templates) ? clone(DEFAULT_TEMPLATES) : c.templates;
+    const weekT = none(c && c.weekTemplates) ? clone(DEFAULT_WEEK_TEMPLATES) : c.weekTemplates;
+    /* 更早那两版把"周报也带当日"写在 weekSets 里 */
+    const weekAlsoDay = !!(c && /(^|[、,，;；\s])day([、,，;；\s]|$)/.test(String(c.weekSets || '')));
+    add('c-day', '日常简报', 'day', dayT, c && c.segments);
+    add('c-week', '周报', 'week', weekAlsoDay ? weekT.concat(dayT) : weekT);
     return out;
   };
 
-  /** 所有组的所有原子模板（扁平）。
-   *  校验类判断要问的是"正文到底用不用这个字段"——问的是整份配置里
-   *  所有可能进正文的段，不是某一份方案当前接的那几组。 */
-  const tplsAll = cfg => {
-    const gs = (cfg && Array.isArray(cfg.groups) && cfg.groups.length) ? cfg.groups : DEFAULT_GROUPS;
-    const out = [];
-    gs.forEach(g => (g.tpls || []).forEach(t => { if (t) out.push(t); }));
-    return out;
+  /** 周期参数缺省时取配置里的那个（cfg.period）。
+   *  少了这一句，`buildSegments(cfg)`、`report.run()` 里那句"不传周期"
+   *  的调用会一律落到 day——周周期下出来的还是日报那四段，而且不报错。 */
+  const periodOfArg = (cfg, period) => ((period || (cfg && cfg.period)) === 'week' ? 'week' : 'day');
+
+  /** 当前周期的所有组合（设置页那一行按周期过滤后列出来）。 */
+  const combosOf = (cfg, period) => {
+    const p = periodOfArg(cfg, period);
+    const cs = (cfg && Array.isArray(cfg.combos) && cfg.combos.length) ? cfg.combos : DEFAULT_COMBOS;
+    const out = cs.filter(c => c.period === p);
+    return out.length ? out : cs.slice(0, 1);
   };
 
-  /** 这一期各组的周期，去重（导出文件名与校验口径用它）。 */
-  const setsOf = (cfg, period) => {
-    const out = [];
-    planGroups(cfg, period).forEach(g => {
-      const p = g.period === 'week' ? 'week' : 'day';
-      if (out.indexOf(p) < 0) out.push(p);
+  /** 这一期出哪个组合：pick → 该周期第一个 → 第一个。
+   *  名字里不带 groups：render.js 已经有一个 `HT.groupsOf`（字段目录的分组，
+   *  参数是分类名），同名的话后加载的那份会把这份覆盖掉，
+   *  表现是"组合永远解析成空"而两个文件单独看都对。 */
+  const comboOf = (cfg, period) => {
+    const p = periodOfArg(cfg, period);
+    const cs = (cfg && Array.isArray(cfg.combos) && cfg.combos.length) ? cfg.combos : DEFAULT_COMBOS;
+    const want = cfg && cfg.pick && cfg.pick[p];
+    const hit = want ? cs.filter(c => c.id === want && c.period === p)[0] : null;
+    return hit || cs.filter(c => c.period === p)[0] || cs[0] || null;
+  };
+
+  /** 每个周期选中的组合：pick 指向的不存在 / 周期对不上时，回落到该周期第一个。 */
+  const normPick = (raw, combos) => {
+    const out = {};
+    ['day', 'week'].forEach(p => {
+      const want = raw && raw[p];
+      const hit = want ? combos.filter(c => c.id === want && c.period === p)[0] : null;
+      const first = hit || combos.filter(c => c.period === p)[0] || combos[0];
+      out[p] = first ? first.id : '';
     });
     return out;
   };
+
+  /** 所有组合的所有原子模板（扁平）。
+   *  校验类判断要问的是"正文到底用不用这个字段"——问的是整份配置里
+   *  所有可能进正文的段，不是一个组合当前的这几段。 */
+  const tplsAll = cfg => {
+    const cs = (cfg && Array.isArray(cfg.combos) && cfg.combos.length) ? cfg.combos : DEFAULT_COMBOS;
+    const out = [];
+    cs.forEach(c => (c.tpls || []).forEach(t => { if (t) out.push(t); }));
+    return out;
+  };
+
+  /** 这一期的周期（导出文件名与校验口径用它）。
+   *  一个组合只有一种周期，所以这里恒为一个值；留着这个函数是因为
+   *  report.meta 与导出都按"可能多个"在读。 */
+  const setsOf = (cfg, period) => [periodOfArg(cfg, period)];
 
   /** 任意来源的配置对象 → 合法配置（不抛错，坏值静默回落默认） */
   function normalizeCfg(c) {
@@ -813,40 +864,22 @@
     const tplUpgrade = !(c && c.tplVer === DEFAULT_CFG.tplVer);
     const cfg = Object.assign({}, DEFAULT_CFG, c || {});
 
-    /* ── 片段组 / 方案（1.12.15）─────────────────────────────
-       · 已经有 groups 的（这一版及以后存的）：直接归一化；
-       · 老配置：templates / weekTemplates 收成日、周两个组；
-         旧版（1.12.13）的 daySets / weekSets 翻成方案里的组 id 列表。
-       迁移只做一次：归一化之后 cfg.groups 一定有值，下次读回来走上面那条。 */
-    if (c && Array.isArray(c.groups) && c.groups.length) {
-      cfg.groups = normGroups(c.groups, tplUpgrade);
-      cfg.plans = normPlans(c.plans, cfg.groups);
+    /* ── 简报组合（1.13.0）───────────────────────────────────
+       · 已经是 combos 的（这一版及以后存的）：直接归一化；
+       · 老配置：combosFromLegacy 把 groups/plans（1.12.15）~18 或
+         templates/weekTemplates（更早）拼成组合，见那里的注释。
+       迁移只做一次：归一化之后 cfg.combos 一定有值，下次读回来走上面那条。 */
+    if (c && Array.isArray(c.combos) && c.combos.length) {
+      cfg.combos = normCombos(c.combos, tplUpgrade);
     } else {
-      /* c 可能整个为空（新装第一次读、恢复默认时传空对象）：
-         缺了 templates 就交给 normTemplates 回落到出厂那几段。 */
-      const dayT = normTemplates(c && c.templates, c && c.segments, tplUpgrade);
-      /* 周报那几段：不参与 0.8 的勾选迁移，也不做整段成文的改写——
-         它是（1.12.0）才有的，读到的要么是这一版写的，要么是空的。 */
-      const weekT = normTemplates(c && c.weekTemplates, null, false, DEFAULT_WEEK_TEMPLATES);
-      const gs = [
-        { id: 'g-day', name: '日基础套件', period: 'day', tpls: dayT },
-        { id: 'g-week', name: '周基础套件', period: 'week', tpls: weekT }
-      ];
-      cfg.groups = gs;
-      /* 没有旧「输出组合」可翻（新装 / 从没存过这两键）→ 用出厂方案：
-         周接「周 + 日」两个组。直接给 normPlans(null) 会让周方案只剩周组，
-         周报就少一份当日稿——这正是旧默认值要表达的东西。 */
-      cfg.plans = normPlans(legacyPlans(c) || DEFAULT_PLANS, gs);
+      cfg.combos = normCombos(combosFromLegacy(c), tplUpgrade);
     }
-    /* 派生视图：导出、编辑器默认值、segments 兜底仍在读这两个键。
-       它们与组里的 tpls 是**同一个数组**——改内容请改组，不要单独改这里。 */
-    const gDay = cfg.groups.filter(g => g.period === 'day')[0];
-    const gWeek = cfg.groups.filter(g => g.period === 'week')[0];
-    cfg.templates = gDay ? gDay.tpls : [];
-    cfg.weekTemplates = gWeek ? gWeek.tpls : [];
-    /* 老键删掉：留着会被下次 saveCfg 原样写回去，然后某天又被读出来用一遍 */
-    delete cfg.daySets;
-    delete cfg.weekSets;
+    cfg.pick = normPick(c && c.pick, cfg.combos);
+    /* 老键全删：留着会被下次 saveCfg 原样写回去，然后某天又被读出来用一遍。
+       templates / weekTemplates 也不再派生——那份"与组合里的 tpls 是同一个数组"
+       的视图最容易被误改，读的地方一律改走 comboOf。 */
+    ['groups', 'plans', 'templates', 'weekTemplates', 'daySets', 'weekSets']
+      .forEach(k => { delete cfg[k]; });
     cfg.period = cfg.period === 'week' ? 'week' : 'day';
     cfg.tplVer = DEFAULT_CFG.tplVer;
     delete cfg.segments;
@@ -1099,7 +1132,7 @@
      只是不再对外提供切换入口——少一层"换人之后旧稿怎么办"的时序问题。 */
 
   /**
-   * 只把片段组与简报方案恢复成出厂（日基础套件 + 周基础套件），其它配置一律不动。
+   * 只把简报组合恢复成出厂（日常简报 + 周报），其它配置一律不动。
    *
    * 为什么不提供"全部恢复默认"：模板改坏是最常见的误操作，而框选区域、
    * 屏蔽规则、字号这些是长期攒出来的，一起清掉等于让人重配一遍——
@@ -1107,18 +1140,8 @@
    */
   function resetTemplates() {
     return loadCfg().then(cfg => {
-      cfg.groups = DEFAULT_GROUPS.map(g => ({
-        id: g.id, name: g.name, period: g.period,
-        tpls: g.tpls.map(t => Object.assign({}, t))
-      }));
-      cfg.plans = {
-        day: { groups: DEFAULT_PLANS.day.groups.slice() },
-        week: { groups: DEFAULT_PLANS.week.groups.slice() }
-      };
-      /* templates / weekTemplates 是派生视图；删掉它们，免得半新半旧的两份
-         被 saveCfg 一起收进去。归一化会从 groups 重新派生。 */
-      delete cfg.templates;
-      delete cfg.weekTemplates;
+      cfg.combos = freshCombos();
+      cfg.pick = { day: 'c-day', week: 'c-week' };
       cfg.tplVer = DEFAULT_CFG.tplVer;
       return saveCfg(cfg).then(() => normalizeCfg(cfg));
     });
@@ -1195,12 +1218,13 @@
   }
 
   Object.assign(HT, {
-    META, NSEG, MAX_TPL, MAX_GROUPS, AUTO_KEYS, DEFAULT_TEMPLATES, DEFAULT_WEEK_TEMPLATES,
-    DEFAULT_GROUPS, DEFAULT_PLANS, DEFAULT_CFG, DEFAULT_PROFILE,
+    META, NSEG, MAX_TPL, MAX_COMBOS, AUTO_KEYS, DEFAULT_TEMPLATES, DEFAULT_WEEK_TEMPLATES,
+    DEFAULT_COMBOS, DEFAULT_CFG, DEFAULT_PROFILE,
     UI_PARAMS, DEFAULT_UI, normUi,
     CAS_FIRE_YOY_TEXT,
     normAnchor, normBaseAt, normalizeCfg, normalizeSegments, normTemplates, blocksToText, exportColsOf,
-    normGroupName, normGroups, normPlans, planGroups, tplsAll, setsOf,
+    normComboName, normCombos, normCombo, combosFromLegacy, combosOf, comboOf, normPick,
+    tplsAll, setsOf,
     loadCfg, saveCfg,
     resetTemplates, exportCfg, importCfg, storageInfo
   });

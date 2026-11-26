@@ -242,6 +242,7 @@
   --ui-seg-h: 24px;
   --ui-seg-r: 8px;
   --ui-seg-in: 2px;
+  --ui-seg-pad: 10px;
   --ui-seg-stretch: 100;
   --ui-seg-squash: 3px;
   --ui-seg-speed: 1;
@@ -947,7 +948,9 @@
   z-index: 2;
   min-width: 0;
   height: 100%;
-  padding: 0 var(--ht-nudge);
+  /* 左右各留 --ui-seg-pad（默认 10px）。以前是 --ht-nudge（2px）：
+     两个字被挤成一条 36px 的小条，"日 / 周"读起来像连在一起的一个词。 */
+  padding: 0 var(--ui-seg-pad);
   border: 0;
   background: none;
   color: var(--ht-ink-3);
@@ -2363,7 +2366,13 @@
    只是"相邻节之间画分隔线"那条不再需要——一屏只有一页。
    选择器带 .st-sec 是为了压过下面 .st-sec 的 padding（同一个文件里后写的赢）。 */
 .st-pane.st-sec { padding: var(--ht-s2) 0 var(--ht-s4); }
-.st-pane[hidden] { display: none; }   /* display:flex/block 会盖掉 UA 的 [hidden] */
+/* 全部页铺在一个滚动容器里（1.13.0）：页与页之间给一条细线 + 一段空。
+   "一屏一页"时不需要它，铺开之后没有它，上一页最后一行与下一页标题会读成一块。 */
+.st-pane + .st-pane {
+  margin-top: var(--ht-s4);
+  padding-top: var(--ht-s3);
+  box-shadow: inset 0 1px 0 var(--ht-line);
+}
 
 /* ── 分类树（1.12.17 按官网 CSS 档重做，branched menu）──────
    三层线，各有各的活：
@@ -2533,7 +2542,9 @@
 .st-h .st-btn { margin-left: auto; }
 /* 两个按钮并排时，靠右的是这一组而不是其中每一个；
    不覆盖的话每个按钮各带一份 auto 外边距，中间会裂开一道口子。 */
-.st-h-act { margin-left: auto; display: flex; gap: var(--ht-s2); }
+/* 一排动作：右端对齐、一律垂直居中（里面既有 .st-btn 也有 .st-hold，
+   两者高度一样但基线不同，按基线排会让红的"删除"比旁边那几颗低一格）。 */
+.st-h-act { margin-left: auto; display: flex; align-items: center; gap: var(--ht-s2); }
 .st-h-act .st-btn { margin-left: 0; }
 
 /* 组内分节（模板组下面的「口径」「人数」）。
@@ -2680,6 +2691,10 @@
     box-shadow var(--hold-hold) linear;
 }
 .st-hold:focus-visible { outline: 2px solid var(--ht-ac); outline-offset: 2px; }
+/* [hidden] 必须真的不占位：.st-hold 是 inline-grid，会盖掉 UA 的
+   `[hidden] { display: none }`。（1.13.0）「删除」在一份组合时要收起，
+   少了这一句，按钮看不见却还占着 52px，页标题那一排右侧凭空多出一段空白。 */
+.st-hold[hidden] { display: none; }
 
 /* 标签：同一格里叠两份（原位份 + 完成份），靠 opacity 与 2px 模糊交叉。
    （1.12.16）只换字不淡出，12px 的字"啪"地换掉，像换了个按钮。 */
@@ -3107,7 +3122,9 @@
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
-  align-items: baseline;
+  /* （1.13.0）baseline → center：序号是等宽数字、名字是汉字、右边是段数，
+     三种字的基线不在一条线上，按基线排会让序号明显偏下。 */
+  align-items: center;
   gap: var(--ht-s2);
   padding: var(--ht-s2) var(--ht-s3);
   border: 0;
@@ -3161,50 +3178,8 @@
 .st-pb:hover:not(:disabled) { background: var(--ht-ac-w); color: var(--ht-ac-d); }
 /* 到头的那一头置灰：还能点的方向才是可点的，不必点一下才知道没反应 */
 .st-pb:disabled { opacity: .3; cursor: default; }
-.st-plan-add {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--ht-s1);
-  margin-top: var(--ht-s2);
-}
-.st-pin {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ht-s1);
-  padding: var(--ht-s1) var(--ht-s2);
-  border: 1px dashed var(--ht-line);
-  border-radius: var(--ht-r-sm);
-  background: transparent;
-  color: var(--ht-ink-1);
-  font: inherit;
-  font-size: var(--ht-t2);
-  cursor: pointer;
-}
-.st-pin:hover { border-color: var(--ht-ac); color: var(--ht-ac-d); background: var(--ht-ac-w); }
-.st-pin i { font-style: normal; color: var(--ht-ink-3); }
-/* 当前组标题行：组名（可改名）+ 这一组的取数周期 + 段数 + 删除 */
-.st-grpbar {
-  display: flex;
-  align-items: center;
-  gap: var(--ht-s2);
-  margin: var(--ht-s3) 0 var(--ht-s1);
-}
-.st-gname {
-  max-width: 45%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--ht-ink-1);
-  font: inherit;
-  font-size: var(--ht-t3);
-  font-weight: var(--ht-w-bold);
-  cursor: text;
-}
-.st-gname:hover { color: var(--ht-ac-d); }
+/* 行内改名（组合名）：点「改名」后列表里那一格变输入框。
+   宽度跟着列表走，不再钉 132px —— 组合名可以到 12 个字。 */
 .st-gname-in {
   width: 132px;
   padding: var(--ht-s1) var(--ht-s2);
@@ -3216,7 +3191,7 @@
   font-size: var(--ht-t3);
   font-weight: var(--ht-w-bold);
 }
-.st-grpbar .st-pmeta { margin-left: auto; }
+
 /* 配置文件的位置：等宽字，读起来像路径而不是一句说明 */
 .st-path { font-family: var(--ht-mono); font-size: var(--ht-t2); letter-spacing: var(--ht-ls-none); }
 /* 「伤亡」里每日 / 每周各一套行，同一时刻只显示一套。

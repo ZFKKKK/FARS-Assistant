@@ -52,15 +52,20 @@
   const btn = (act, text, extra) =>
     '<button class="st-btn" type="button" data-act="' + act + '"' + (extra || '') + '>' + esc(text) + '</button>';
 
-  /* 导航 / 组标题右端那一排动作。
-     （1.12.17）长按只剩「恢复默认」一颗，它不走这里——那一颗由 settings.js 的
-     BTN_RESET 直接画成 .st-hold。这里全是普通按钮，破坏性的那两颗
-     （重置本组模板 / 还原）在点击分发里走两段式确认。 */
-  const btnAct = a => btn(a.act, a.text,
-    (a.hidden ? ' hidden' : '') +
-    /* part 是「恢复本组」要退哪一组：不带上它，uiReset 拿到 null 就静默返回，
-       滑杆推到头再点「恢复本组」毫无反应（1.12.16 实测踩到）。 */
-    (a.part ? ' data-part="' + a.part + '"' : ''));
+  /* 页标题右端那一排动作。
+     两颗例外：
+       · hold（长按）—— 画成 .st-hold（液面推满才算数），背景自动是警告色。
+         目前只有「删除组合」用（1.13.0），用户要求"和恢复默认一样的长按 + 警告色"）。
+         它不走 data-act，一次普通点击到不了点击分发。
+       · part —— 「恢复本组」要知道退哪一组（1.12.16 踩过：不带它，
+         uiReset 拿到 null 静默返回，滑杆推到头再点也毫无反应）。 */
+  const btnAct = a => (a.hold
+    ? '<button class="st-hold" type="button" data-hold="' + a.act + '"' +
+      (a.title ? ' title="' + esc(a.title) + '"' : '') + '>' + esc(a.text) + '</button>'
+    : btn(a.act, a.text,
+      (a.hidden ? ' hidden' : '') +
+      (a.title ? ' title="' + esc(a.title) + '"' : '') +
+      (a.part ? ' data-part="' + a.part + '"' : '')));
 
   /* aria-checked 的初值由 render(base) 从真实配置推出来（见 render 的注释）。
      on 为 undefined 时按"开"画——只影响没传 base 的预览页。 */
@@ -257,39 +262,32 @@
       id: 'tpl', title: '模板',
       panes: [
         {
-          id: 'plan', title: '简报方案',
-          /* 页标题右端是这一页仅有的两颗动作（1.12.18）：以前它们跟在
-             日 / 周切换后面，占着正文第一行；按钮一律上标题栏，正文只留控件。 */
-          acts: [{ act: 'tplReset', text: '重置本组模板' }, { act: 'grpAdd', text: '新建片段组' }],
-          /* 方案切换行（1.12.15）：它决定现在编的是日方案还是周方案，
-             = 标题栏那颗日 / 周，两处切的是同一件事。 */
+          id: 'plan', title: '简报组合',
+          /* 一页管一件事：组合是"一份完整的稿子"（名字 + 周期 + 自己的一串段落），
+             所以列表、段落编辑器、以及组合级的动作都在这一页里。
+             （1.13.0）原来的「片段组 + 简报方案」两层并成这一层：组带着段落、
+             方案带着"接哪几组"，两件事本来就该由同一个人一次决定。 */
+          acts: [
+            { act: 'comboAdd', text: '新建', title: '新建一个组合' },
+            { act: 'comboRename', text: '改名', title: '给当前组合改名' },
+            { act: 'tplReset', text: '重置', title: '当前组合的段落恢复出厂' },
+            /* 长按 + 警告色：它连段落一起删掉，没有撤销 */
+            { act: 'comboDel', text: '删除', hold: true, title: '按住不放删除当前组合' }
+          ],
+          /* 日 / 周切换：它决定现在编的是哪一叠组合（每份组合自带周期）。
+             与标题栏那颗是**同一个控件**（.ht-per），不是另一套长相。 */
           rows: [
             {
               t: 'body',
               body: '<div class="st-tpbar">' +
-                '<span class="ht-seg st-tpseg" role="group" aria-label="简报方案">' +
-                '<button type="button" data-act="planSet" data-plan="day">日</button>' +
-                '<button type="button" data-act="planSet" data-plan="week">周</button>' +
-                '</span></div>'
+                '<span class="ht-per" data-f="tpseg" role="group" aria-label="编哪一份组合"></span>' +
+                '</div>'
             },
-            /* 方案里的片段组（有序）与还没加入的组。
-               内容由 settings.js 按内存里的 groups / plans 画：顺序、数量都随操作变，
-               写成声明行反而要在这里再解释一遍"为什么是动态的"。 */
-            { t: 'body', body: '<div class="st-plan" data-f="plan"></div>' }
-          ]
-        },
-        {
-          id: 'group', title: '片段组',
-          /* 「删除组」上标题栏（1.12.18）：它作用的对象就是标题下面那一行里
-             写着的当前组，按钮不必再贴在组名旁边。 */
-          acts: [{ act: 'grpDel', text: '删除组' }],
-          /* 当前编辑的组：组名、周期、段数，下面是这个组的段落卡片。 */
-          rows: [
-            {
-              t: 'body',
-              body: '<div class="st-grp" data-f="grp"></div>' +
-                '<div class="st-tpls" data-f="tpls"></div>'
-            }
+            /* 该周期有哪些组合。行是"选哪一份来编"，不是出稿顺序——
+               一次只出一份组合，所以没有上下移、没有"移出本方案"。 */
+            { t: 'body', body: '<div class="st-plan" data-f="plan"></div>' },
+            /* 当前组合的段落卡片。编辑器由 settings.js 挂进来（见 mountEditor）。 */
+            { t: 'body', body: '<div class="st-tpls" data-f="tpls"></div>' }
           ]
         },
         {
@@ -300,10 +298,8 @@
             {
               t: 'body',
               body: '<div class="st-tpbar">' +
-                '<span class="ht-seg st-tpseg" role="group" aria-label="伤亡填哪一套">' +
-                '<button type="button" data-act="casSet" data-set="day">每日</button>' +
-                '<button type="button" data-act="casSet" data-set="week">每周</button>' +
-                '</span></div>'
+                '<span class="ht-per" data-f="casseg" role="group" aria-label="伤亡填哪一套"></span>' +
+                '</div>'
             },
             ...casRows('day'),
             ...casRows('week')
@@ -571,13 +567,15 @@
     });
     out.push('</div></nav>');
 
-    /* 内容：16 页一次性渲染好，只切显隐。不按需重建的理由是模板编辑器——
-       它装在某一个页里，重建会把正在编的段与光标一起丢掉。 */
+    /* 内容：所有页按导航顺序**铺在同一个滚动容器里**（1.13.0）。
+       以前是"一叠页、只显一页"，用户要求"右边按左边菜单的顺序全部显示，
+       滚到哪一块左边就跟着变"——那其实是一页长文 + 左侧目录跟随。
+       不按需重建的理由仍是模板编辑器：它装在某一页里，重建会把正在编的段
+       与光标一起丢掉。全部画出来、始终可见，也就不需要 [hidden] 来回翻了。 */
     out.push('<div class="st-panes" data-f="panes">');
     list.forEach(p => {
       const on = p.key === first;
-      out.push('<section class="st-sec st-pane' + (on ? ' is-on' : '') + '" data-pane="' + p.key + '"' +
-        (on ? '' : ' hidden') + '>');
+      out.push('<section class="st-sec st-pane' + (on ? ' is-on' : '') + '" data-pane="' + p.key + '">');
       if (p.acts && p.acts.length) {
         out.push('<div class="st-h"><h3>' + esc(p.title) + '</h3><span class="st-h-act">' +
           p.acts.map(btnAct).join('') + '</span></div>');
@@ -626,15 +624,16 @@
        的每日时刻，用户不直接改它，所以归 panel 而不是 ui。 */
     anchor: 'panel',
     baseAt: 'panel',
-    /* 当前简报方案（日 / 周）。面板标题栏那颗按钮与设置页模板组的分段按钮
-       切的是同一个键（1.12.15）：方案决定这一期接哪几个片段组。 */
+    /* 当前统计周期（日 / 周）。面板标题栏那颗按钮与设置页「简报组合」页
+       顶上那颗切的是同一个维度：它决定这一期出哪一份组合。 */
     period: 'ui',
-    /* 片段组与简报方案（1.12.15）：模板的唯一真源。
-       groups 是若干"固定打包的原子模板"，plans 是日 / 周各自按序接哪几个组。
-       界面上由方案列表 + 组编辑器承载（不是一格输入框），
+    /* 简报组合（1.13.0）：模板的唯一真源。
+       combos 是若干"一份完整的稿子"（名字 + 周期 + 自己的一串段落），
+       pick 是日 / 周各自选中的那一个。
+       界面上由组合列表 + 段落编辑器承载（不是一格输入框），
        所以下面的 uiKeys 把它们单独算作界面键。 */
-    groups: 'ui',
-    plans: 'ui',
+    combos: 'ui',
+    pick: 'ui',
     shortTown: 'ui',
     townMerge: 'ui',
     coreTowns: 'ui',
@@ -703,7 +702,7 @@
     /**
      * 归档为「界面」（ui）的键必须实际落在某个控件上。
      * 下面这几类不在 bindable() 里，但界面上确有入口，所以单独算进来：
-     *   · groups / plans —— 方案列表 + 片段组编辑器（1.12.16 起整块由 settings.js 画）；
+     *   · combos / pick —— 组合列表 + 段落编辑器（1.13.0 起整块由 settings.js 画）；
      *   · period —— 模板组那颗「日 / 周」分段按钮（与标题栏切的是同一个键）；
      *   · coreTowns —— 多选浮层（picker 行）；
      *   · ui —— 界面手感那一组的滑杆（1.12.16 起是嵌套键，按 part + key 组装）；
@@ -721,7 +720,7 @@
           if (!r.noPct) out.push(r.cfg2);
         }
       });
-      return out.concat(['groups', 'plans', 'period', 'ui']);
+      return out.concat(['combos', 'pick', 'period', 'ui']);
     }
   };
 })(window);

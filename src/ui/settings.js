@@ -114,13 +114,15 @@
     const q = sel => root.querySelector(sel);
     const qa = sel => Array.from(root.querySelectorAll(sel));
 
-    /* ── 分类树与页（1.12.16）─────────────────────────────────
-       左边一棵树，右边一叠页。点叶子切页；点带子页的分组只折叠/展开——
-       两种行为刻意分开：想收起来的时候被顺手换了页，是最烦的一种"聪明"。
+    /* ── 分类树与页（1.13.0）单页长滚动 + 左侧跟随 ────────────
+       左边一棵树，右边按树的顺序铺开**全部内容**，滚到哪一块，左边就亮哪一项。
+       点叶子滚到那一块；点带子页的分组只折叠/展开——两种行为刻意分开：
+       想收起来的时候被顺手滚走了内容，是最烦的一种"聪明"。
 
-       16 页一次性渲染、只切显隐，不按需重建：模板编辑器装在其中一页里，
-       重建会把正在编的段、光标一起丢掉（以前是整个设置页重画，靠 fill 再灌一遍，
-       那条路在纳入了编辑器状态之后就走不通了）。 */
+       为什么改成一页长文（用户 2026-11-25 明确要求）：十几页一屏一页地切，
+       要找一个设置项得先在左边猜它在哪一组；铺开之后连续滚动就能从头读到尾。
+       元素仍然一次性渲染、不按需重建：模板编辑器在里面，
+       重建会把正在编的段、光标一起丢掉。 */
     const navBox = root.querySelector('[data-f="nav"]');
     const paneBox = root.querySelector('[data-f="panes"]');
     /* 分类树的分支线是算出来的（每组项数不同），页面画完才能排——
@@ -130,15 +132,25 @@
        这里只把当前页记下来，免得第一次 fill 时又切一遍（那会把编辑器的
        入场动效重放一次）。 */
     let curPane = (bodyBox && bodyBox.getAttribute('data-pane-cur')) || '';
+    const firstPaneKey = () => {
+      const all = HT.SETTINGS && HT.SETTINGS.panes ? HT.SETTINGS.panes() : [];
+      return all.length ? all[0].key : '';
+    };
 
-    /** 切到某一页：页、导航高亮、所在分组展开（手风琴：其余分组折起来） */
-    function showPane(key) {
+    /* 跟随锁（见下面的「滚动跟随」一节）：声明放前面，
+       免得 showPane 在某个更早的时点被调用时撞上暂时性死区。 */
+    let lockKey = '';
+    let lockTop = 0;
+    let lockUntil = 0;
+    let scrollRaf = 0;
+
+    /** 把某一项记成"现在读的是这一块"：导航高亮 + 展开它所在的分组 */
+    function markPane(key) {
       if (!key || key === curPane) return;
       curPane = key;
+      bodyBox.setAttribute('data-pane-cur', key);
       paneBox.querySelectorAll('.st-pane').forEach(p => {
-        const on = p.getAttribute('data-pane') === key;
-        p.classList.toggle('is-on', on);
-        p.hidden = !on;
+        p.classList.toggle('is-on', p.getAttribute('data-pane') === key);
       });
       navBox.querySelectorAll('[data-nav]').forEach(b => {
         const on = b.getAttribute('data-nav') === key;
@@ -146,6 +158,8 @@
         if (on) b.setAttribute('aria-current', 'page');
         else b.removeAttribute('aria-current');
       });
+      /* 手风琴：只展开当前所在的分组，其余折起来。折着的那一支上不会亮，
+         所以"亮着的东西永远看得见"——与以前切页时的行为一致。 */
       const sec = key.split('.')[0];
       navBox.querySelectorAll('.stn').forEach(li => {
         const hd = li.querySelector('[data-navsec]');
@@ -155,15 +169,45 @@
         else li.removeAttribute('data-open');
         hd.setAttribute('aria-expanded', open ? 'true' : 'false');
       });
-      bodyBox.setAttribute('data-pane-cur', key);
       /* 树上的两条反馈：选中项那条分支要"画"出来，导轨上的标记条要滑到组名上 */
       if (HT.navSync) HT.navSync(navBox);
-      /* 换页从顶上开始读：停在上一页滚到一半的位置，人第一眼看到的是
-         "这页怎么从半截开始"。 */
-      paneBox.scrollTop = 0;
     }
 
-    /** 只折叠 / 展开一个分组，不动当前页 */
+    /* 谁在滚：两种挂载点不一样。
+         · 面板里的齿轮浮层：.st-body 是 inset:0，高度受限，滚的是 .st-panes；
+         · 独立设置页（options.html）：options.css 把 .st-body 的 overflow 放开，
+           让大屏一口气读完整页，滚的其实是**文档**。
+       写死任何一个，另一个挂载点上"滚到哪高亮哪"就完全不工作——而且不报错。 */
+    function scrollBox() {
+      if (!paneBox) return null;
+      if (paneBox.scrollHeight > paneBox.clientHeight + 2) return paneBox;
+      return g.document.scrollingElement || g.document.documentElement;
+    }
+
+    /** 点导航：滚到那一块。用 scrollTop 而不是 scrollIntoView——
+     *  scrollIntoView 会把沿途**每一个**可滚容器都滚一遍（1.12.18 踩过：
+     *  设置页的标题被滚出视野 20px），这里只滚这一个。 */
+    function showPane(key) {
+      const sec = key ? paneBox.querySelector('.st-pane[data-pane="' + key + '"]') : null;
+      const box = scrollBox();
+      if (!sec || !box) return;
+      /* 先把高亮定下来，滚动过程的跟随就不会抢在点击前面闪一下别的项 */
+      markPane(key);
+      /* 文档滚动时"容器上沿"是视口上沿（0），不是 .st-panes 的矩形。 */
+      const boxTop = box === paneBox ? paneBox.getBoundingClientRect().top : 0;
+      const top = sec.getBoundingClientRect().top - boxTop + box.scrollTop;
+      /* 末尾几页加起来也不够一屏时，最后一项永远到不了顶上——
+         所以到底之后由 scroll 监听按"已到底"把它选出来（见 paintFollow）。
+         目标位置要**自己夹到可滚范围里**：浏览器会把越界的 top 收成 max，
+         而锁是按"滚到锁定的那个数"来解的，不夹的话永远对不上、只能等超时。 */
+      const max = Math.max(0, box.scrollHeight - box.clientHeight);
+      lockTop = Math.min(max, Math.max(0, top - 4));
+      lockKey = key;
+      lockUntil = Date.now() + 1600;
+      box.scrollTo({ top: lockTop, behavior: 'smooth' });
+    }
+
+    /** 只折叠 / 展开一个分组，不动当前读的位置 */
     function foldSec(id) {
       const hd = navBox.querySelector('[data-navsec="' + id + '"]');
       if (!hd) return;
@@ -172,10 +216,60 @@
       if (open) li.setAttribute('data-open', '1');
       else li.removeAttribute('data-open');
       hd.setAttribute('aria-expanded', open ? 'true' : 'false');
-      /* 收起时如果当前页就在这一组里，标记条要跟着收起来；
+      /* 收起时如果当前项就在这一组里，标记条要跟着收起来；
          展开时它得滑出来——所以每次折叠都同步一次，而不是只在换页时。 */
       if (HT.navSync) HT.navSync(navBox);
     }
+
+    /* ── 滚动跟随（1.13.0）──────────────────────────────────
+       判定"现在读到哪一块"只有一句：**最后一个上沿在视线顶端之上的页**。
+       顶端留 8px 余量，免得行高差一像素时在一与二之间来回跳。
+       一页都没越过那条线 = 还在读第一页（首屏上面有页头，第一页的上沿
+       本来就不在 0，不兜这一条，滚回顶时左边会停在最后读过的那一项）。
+       滚到底时直接认最后一页：末尾几页不够一屏的话它永远到不了顶端，
+       否则左边会一直停在倒数第二项、右边已经在读最后一项。
+
+       点导航滚过去的途中要**压住跟随**（lockKey）。判据不是"过了多久"——
+       平滑滚动跨三屏要一秒多，早先按 460ms 松手，中途一路把高亮抢成
+       ui.mark / common / exp，左侧分组被折了又开，最后停在哪儿全看运气。
+       现在按"到没到锁定的那个位置"来解，另有 1.6s 兜底（用户中途自己
+       滚走了就再也不到那儿，不能一直压着）。 */
+    function paintFollow() {
+      scrollRaf = 0;
+      const box = scrollBox();
+      if (!box) return;
+      if (lockKey) {
+        const arrived = Math.abs(box.scrollTop - lockTop) <= 2;
+        if (!arrived && Date.now() < lockUntil) return;
+        lockKey = '';
+      }
+      const list = Array.prototype.slice.call(paneBox.querySelectorAll('.st-pane'));
+      if (!list.length) return;
+      const boxTop = box === paneBox ? box.getBoundingClientRect().top : 0;
+      const atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 2;
+      let key = list[0].getAttribute('data-pane');
+      if (atEnd) {
+        key = list[list.length - 1].getAttribute('data-pane');
+      } else {
+        list.forEach(p => {
+          if (p.getBoundingClientRect().top - boxTop <= 8) key = p.getAttribute('data-pane');
+        });
+      }
+      if (key) markPane(key);
+    }
+
+    const onScroll = () => {
+      if (scrollRaf) return;
+      scrollRaf = requestAnimationFrame(paintFollow);
+    };
+    /* 两个来源都挂：面板浮层里滚 .st-panes，独立设置页里滚文档。
+       scroll 事件不冒泡，少挂一个那一边就整块不跟随。 */
+    if (paneBox) paneBox.addEventListener('scroll', onScroll, { passive: true });
+    g.addEventListener('scroll', onScroll, { passive: true });
+    /* 自己动手滚就立刻放开锁定：不然这一秒里左边像死了一样不跟着走。 */
+    const dropLock = () => { lockKey = ''; };
+    ['wheel', 'touchstart', 'keydown'].forEach(t =>
+      g.addEventListener(t, dropLock, { passive: true }));
 
     /* ── 界面手感（1.12.16）───────────────────────────────────
        这三十行是「怎么显示」，不是「稿子写什么」：滑杆只改界面，
@@ -230,6 +324,10 @@
     function previewUi() {
       const ui = HT.normUi(mergeUi(cfg.ui, uiFromDom()));
       if (HT.applyNav) HT.applyNav(bodyBox, ui.nav);
+      /* 分段开关的参数也挂到 .st-body 上：设置页里那两颗日 / 周与标题栏那颗
+         是同一个控件，调「界面 · 分段开关」时两处应当一起变——
+         只变一处的话，滑杆推到头也看不出改的是哪一颗。 */
+      if (HT.applyUi) HT.applyUi(bodyBox, ui);
       if (typeof o.onUi === 'function') o.onUi(ui);
     }
 
@@ -245,8 +343,15 @@
       f.click();
     }
 
+    /* 长按的动作表。两颗：
+         reset     —— 恢复默认，一步清掉模板、区县与全部偏好，没有撤销；
+         comboDel  —— 删除组合（1.13.0），连同里面的段落一起删掉，也没有撤销。
+       前者在页脚 / 头部（由调用方给节点），后者在「简报组合」页标题右端。
+       两颗都靠"按住液面推满"确认，颜色由 .st-hold 的警告色变量给——
+       用户要求的就是"和恢复默认一样的长按 + 同样的警告色"。 */
     const HOLD_ACT = {
-      reset: { label: '恢复默认', done: '已恢复', run: () => reset() }
+      reset: { label: '恢复默认', done: '已恢复', run: () => reset() },
+      comboDel: { label: '删除', done: '已删除', run: () => comboDel() }
     };
 
     function wireHold() {
@@ -338,33 +443,31 @@
       casShow(planKey);
       /* 界面手感：滑杆初值 + 读数 + 长按参数（都由 cfg.ui 推） */
       paintUi();
-      /* 整份组列表留一份在内存里，编辑器只装当前这一组。
-         为什么不是"编哪组就从 cfg 读哪组"：切走点几下、切回来再点保存时，
-         另一组得原样交回去——每次都从 cfg 读，等于把上一次的改动扔掉。 */
-      groups = (cfg.groups || []).map(g => ({
-        id: g.id,
-        name: g.name,
-        period: g.period === 'week' ? 'week' : 'day',
-        tpls: (g.tpls || []).map(t => Object.assign({}, t))
+      /* 整份组合列表留一份在内存里，编辑器只装当前这一份。
+         为什么不是"编哪份就从 cfg 读哪份"：切走点几下、切回来再点保存时，
+         另一份得原样交回去——每次都从 cfg 读，等于把上一次的改动扔掉。 */
+      combos = (cfg.combos || []).map(c => ({
+        id: c.id,
+        name: c.name,
+        period: c.period === 'week' ? 'week' : 'day',
+        tpls: (c.tpls || []).map(t => Object.assign({}, t))
       }));
-      plans = {
-        day: { groups: ((cfg.plans && cfg.plans.day && cfg.plans.day.groups) || []).slice() },
-        week: { groups: ((cfg.plans && cfg.plans.week && cfg.plans.week.groups) || []).slice() }
-      };
-      /* 打开时先给**当前方案的第一组**：出周报那几天进来就是周套件，
+      /* 打开时先给**当前出稿的那一份**（cfg.pick）：出周报那几天进来就是周报，
          不必先点一下切换。 */
-      curGid = planList()[0] || (groups[0] && groups[0].id) || '';
-      paintPlanSeg();
+      curCid = (cfg.pick && cfg.pick[planKey]) || '';
+      if (!comboOf(curCid)) curCid = (comboList()[0] || {}).id || '';
+      paintTpSeg(false);
       renderPlan();
-      renderGrp();
-      if (ed && curGid) {
-        const g = grpOf(curGid);
-        ed.load((g && g.tpls && g.tpls.length) ? g.tpls : [{
+      if (ed && curCid) {
+        const c = comboOf(curCid);
+        ed.load((c && c.tpls && c.tpls.length) ? c.tpls : [{
           id: newTplId(), title: '第1段', on: true, text: ''
         }]);
       } else if (ed) {
         ed.load([]);
       }
+      /* 十五页铺开在一页里：先冲一次导航（首屏那一项 + 树上的标记条） */
+      markPane(curPane || firstPaneKey());
       msg('');
     }
 
@@ -619,141 +722,141 @@
        再也看不到 tplOn / edit / up / down / del 这些动作了。 */
     const ed = HT.mountEditor({ box: tplsBox, pop, openPop, closePop, msg });
 
-    /* ── 三层结构：原子模板 → 片段组 → 简报方案（1.12.15）────────
-       编辑器一次只装**一个组**，所以这里持有整份组列表：
-         groups  —— 内存里的全部组（每组自带 tpls / period / name）；
-         plans   —— 日 / 周两个方案各接哪些组 id，顺序即出稿顺序；
-         planKey —— 现在编的是哪个方案（也是 cfg.period，与标题栏那颗按钮同一个键）；
-         curGid  —— 正在编辑的组。
+    /* ── 两层结构：原子模板 → 简报组合（1.13.0）────────────────
+       组合 = 一个名字 + 一个周期 + 自己的一串段落。编辑器一次只装**一个组合**，
+       所以这里持有整份组合列表：
+         combos  —— 内存里的全部组合（日、周混在一起，按 period 过滤）；
+         planKey —— 现在编的是哪一叠（与标题栏那颗日 / 周是同一个维度）；
+         curCid  —— 正在编辑的组合。
 
-       为什么组要带周期：一个方案可以接不同周期的组（周方案 = 周套件 + 日套件），
-       取数窗口必须跟着组走，否则日套件会拿周窗口的数去填"今日"那几句。
+       为什么周期在组合上而不是段落上：一个组合从头到尾按一种窗口取数。
+       周报要报当日，就把当日那几段放进周组合——它在周窗口下取数，
+       W.DAY 仍是条件时间那一天，与旧「周方案接日套件」的结果逐段一致。
 
-       为什么不是"每个组各存一份编辑器状态"：编辑态（编第几段）归编辑器，
-       这里只在切组时把当前组收回去（grpStash）。切走再切回来，组内顺序原样。 */
+       为什么不每个组合各存一份编辑器状态：编辑态（编第几段）归编辑器，
+       这里只在切换时把当前组合收回去（comboStash）。切走再切回来，顺序原样。 */
     const planBox = root.querySelector('[data-f="plan"]');
-    const grpBox = root.querySelector('[data-f="grp"]');
 
     let planKey = 'day';
-    let groups = [];
-    let plans = { day: { groups: [] }, week: { groups: [] } };
-    let curGid = '';
+    let combos = [];
+    let curCid = '';
 
-    const grpOf = id => groups.filter(g => g.id === id)[0] || null;
-    const planList = () => ((plans[planKey] && plans[planKey].groups) || []);
+    const comboOf = id => combos.filter(c => c.id === id)[0] || null;
+    const comboList = () => combos.filter(c => c.period === planKey);
     const pTxt = p => (p === 'week' ? '周' : '日');
-    const segN = g => ((g && g.tpls) || []).filter(t => t.on !== false).length;
+    const segN = c => ((c && c.tpls) || []).filter(t => t.on !== false).length;
 
     function newTplId() {
       return 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
     }
-    function newGid() {
-      return 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4);
+    function newCid() {
+      return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4);
     }
 
-    /** 把编辑器里这一组抄回内存（不落盘） */
-    function grpStash() {
-      if (!ed || !curGid) return;
-      const g = grpOf(curGid);
-      if (!g) return;
-      g.tpls = ed.value().map(t => ({
+    /** 把编辑器里这一份组合抄回内存（不落盘） */
+    function comboStash() {
+      if (!ed || !curCid) return;
+      const c = comboOf(curCid);
+      if (!c) return;
+      c.tpls = ed.value().map(t => ({
         id: t.id, title: t.title, on: t.on, text: String(t.text || '')
       }));
     }
 
-    /** 方案按钮的高亮跟着 planKey 走 */
-    function paintPlanSeg() {
-      root.querySelectorAll('[data-act="planSet"]').forEach(b => {
-        b.classList.toggle('on', b.getAttribute('data-plan') === planKey);
-      });
+    /* ── 日 / 周的滑块（1.13.0）─────────────────────────────
+       与标题栏那颗**同一个控件**（.ht-per + 强调色滑块），只是这两处作用在
+       "编哪一叠组合"上。以前设置页用的是另一套 .ht-seg（只有底色没有滑块），
+       同一件东西在面板与设置里长两个样——用户点名要统一。
+       结构只建一次（滑块 + 两份字的副本），之后只改 on 与滑块位置：
+       每次重建会把滑块量几何的时机搞乱，入场那一下会闪。 */
+    const PER_WORD = {
+      tpseg: { day: '日', week: '周' },
+      casseg: { day: '每日', week: '每周' }
+    };
+
+    function mountPer(box, words) {
+      if (!box || box.querySelector('.ht-thumb')) return;
+      box.innerHTML = '<i class="ht-thumb" aria-hidden="true">' +
+        '<span class="ht-per-copy">' + words.day + '</span>' +
+        '<span class="ht-per-copy">' + words.week + '</span></i>' +
+        '<button type="button" data-per="day" aria-checked="false">' + words.day + '</button>' +
+        '<button type="button" data-per="week" aria-checked="false">' + words.week + '</button>';
     }
 
-    /** 方案列表：接进来的组按序排（序号就是出稿顺序），没接的在下面等着加入。 */
+    function paintPer(box, cur, animate) {
+      if (!box) return;
+      const el = box.querySelector('[data-per="' + cur + '"]');
+      const thumb = box.querySelector('.ht-thumb');
+      box.querySelectorAll('[data-per]').forEach(b => {
+        const on = b === el;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-checked', on ? 'true' : 'false');
+      });
+      if (el && HT.slideThumb) HT.slideThumb(box, thumb, el, animate);
+      /* 贴好之后才显形（`.ht-thumb` 平时 opacity:0，裁剪窗口还没算时
+         显出来会闪一条满宽蓝底）。判据取 __edges：滑块没量到宽度就不贴，
+         这时也不许显形——只在"确实落到了某一格"时点亮它。 */
+      if (thumb && thumb.__edges) thumb.classList.add('is-placed');
+    }
+
+    /** 简报组合页顶上那一颗：与 planKey 同源 */
+    function paintTpSeg(animate) {
+      const box = q('[data-f="tpseg"]');
+      if (!box) return;
+      mountPer(box, PER_WORD.tpseg);
+      paintPer(box, planKey, animate);
+    }
+
+    /** 组合列表：该周期有哪几份，当前编的那份高亮。
+     *  行是"选哪一份来编"，不是出稿顺序——一次只出一份组合，
+     *  所以没有上下移，也没有"移出 / 加入"。 */
     function renderPlan() {
       if (!planBox) return;
-      const ids = planList();
-      const total = ids.reduce((n, id) => n + segN(grpOf(id)), 0);
-      const rows = ids.map((id, i) => {
-        const g = grpOf(id);
-        if (!g) return '';
-        return '<li class="st-pitem' + (id === curGid ? ' is-cur' : '') + '" data-gid="' + esc(id) + '">' +
-          '<button class="st-pick" type="button" data-act="grpPick" data-gid="' + esc(id) + '">' +
+      const list = comboList();
+      const total = list.reduce((n, c) => n + segN(c), 0);
+      const rows = list.map((c, i) => {
+        const on = c.id === curCid;
+        return '<li class="st-pitem' + (on ? ' is-cur' : '') + '" data-cid="' + esc(c.id) + '">' +
+          '<button class="st-pick" type="button" data-act="comboPick" data-cid="' + esc(c.id) + '">' +
           '<span class="st-pn">' + (i + 1) + '</span>' +
-          '<span class="st-pname">' + esc(g.name) + '</span>' +
-          '<span class="st-pmeta">' + pTxt(g.period) + ' · ' + segN(g) + ' 段</span>' +
-          '</button>' +
-          '<span class="st-pacts">' +
-          '<button class="st-pb" type="button" data-act="planUp" data-gid="' + esc(id) + '"' +
-          (i === 0 ? ' disabled' : '') + ' aria-label="上移">↑</button>' +
-          '<button class="st-pb" type="button" data-act="planDown" data-gid="' + esc(id) + '"' +
-          (i === ids.length - 1 ? ' disabled' : '') + ' aria-label="下移">↓</button>' +
-          /* 至少留一组：一个组都不接的方案会被归一化回落到默认组，
-             界面上"移空了"、保存后又冒出默认组，人只会以为没保存上。 */
-          '<button class="st-pb" type="button" data-act="planOut" data-gid="' + esc(id) + '"' +
-          (ids.length <= 1 ? ' disabled' : '') + '>移出</button>' +
-          '</span></li>';
+          '<span class="st-pname">' + esc(c.name) + '</span>' +
+          '<span class="st-pmeta">' + segN(c) + ' 段</span>' +
+          '</button></li>';
       }).join('');
-      const rest = groups.filter(g => ids.indexOf(g.id) < 0);
-      const add = rest.length
-        ? '<div class="st-plan-add"><span class="st-k">未加入本方案</span>' +
-          rest.map(g => '<button class="st-pin" type="button" data-act="planIn" data-gid="' + esc(g.id) + '">' +
-            '＋ ' + esc(g.name) + '<i>· ' + pTxt(g.period) + ' · ' + segN(g) + ' 段</i></button>').join('') +
-          '</div>'
-        : '';
       planBox.innerHTML =
-        '<div class="st-plan-hd"><span class="st-k">本方案依次拼接</span>' +
-        '<span class="st-pmeta">' + ids.length + ' 组 · ' + total + ' 段</span></div>' +
-        '<ol class="st-plist">' + rows + '</ol>' + add;
+        '<div class="st-plan-hd"><span class="st-k">' + pTxt(planKey) + '简报</span>' +
+        '<span class="st-pmeta">' + list.length + ' 份 · 共 ' + total + ' 段</span></div>' +
+        '<ol class="st-plist">' + rows + '</ol>';
+      /* 标题栏那颗「删除」只在还有别的组合时可用：删掉最后一份，
+         归一化会补回出厂那份，界面上"删空了、保存后又冒出来"只会让人以为没保存上。 */
+      const del = root.querySelector('[data-hold="comboDel"]');
+      if (del) del.hidden = list.length <= 1;
     }
 
-    /** 当前组标题行：组名（点一下改名）、这一组的周期、段数。
-     *  「删除组」不在这儿（1.12.18 起在页标题右端）——它是这一页唯一的动作，
-     *  与其它页一样站标题栏；组名就在下面这一行，指的还是同一组。 */
-    function renderGrp() {
-      if (!grpBox) return;
-      const g = grpOf(curGid);
-      const del = root.querySelector('[data-act="grpDel"]');
-      if (del) del.hidden = !g;
-      if (!g) { grpBox.innerHTML = ''; return; }
-      grpBox.innerHTML =
-        '<div class="st-grpbar" data-gid="' + esc(g.id) + '">' +
-        '<button class="st-gname" type="button" data-act="grpRename" data-gid="' + esc(g.id) + '"' +
-        ' title="点一下改名">' + esc(g.name) + '</button>' +
-        '<span class="ht-seg st-gseg" role="group" aria-label="这一组按哪个周期取数">' +
-        '<button type="button" data-act="grpCycle" data-gid="' + esc(g.id) + '" data-cycle="day"' +
-        (g.period === 'week' ? '' : ' class="on"') + '>日</button>' +
-        '<button type="button" data-act="grpCycle" data-gid="' + esc(g.id) + '" data-cycle="week"' +
-        (g.period === 'week' ? ' class="on"' : '') + '>周</button>' +
-        '</span>' +
-        '<span class="st-pmeta">' + (g.tpls || []).length + ' 段</span>' +
-        '</div>';
-    }
-
-    /** 换一组编：先把当前组收回去，再装新的 */
-    function loadGrp(id) {
-      const g = grpOf(id);
-      if (!g || !ed) return;
-      if (curGid && curGid !== id) grpStash();
-      curGid = id;
-      ed.load((g.tpls && g.tpls.length) ? g.tpls : [{
+    /** 换一份组合来编：先把当前这份收回去，再装新的 */
+    function loadCombo(id) {
+      const c = comboOf(id);
+      if (!c || !ed) return;
+      if (curCid && curCid !== id) comboStash();
+      curCid = id;
+      ed.load((c.tpls && c.tpls.length) ? c.tpls : [{
         id: newTplId(), title: '第1段', on: true, text: ''
       }]);
       renderPlan();
-      renderGrp();
     }
 
-    /** 一个方案换成另一个：切的是"接哪几个组"，不是换一份模板 */
+    /** 切日 / 周：换一叠组合来编（每份组合自带周期，所以这里换的是"编哪一叠"） */
     function setPlan(p) {
       const k = p === 'week' ? 'week' : 'day';
       if (k === planKey) return;
-      grpStash();
+      comboStash();
       planKey = k;
-      paintPlanSeg();
+      paintTpSeg(true);
       casShow(k);
       renderPlan();
-      /* 新方案里如果当前组不在，就切到它的第一个组——
+      /* 这一叠里如果没有刚才编的那份（日周不共用段落），就装第一份——
          不然上面列表亮着 A、下面编辑区还停在 B，两处说的是两件事。 */
-      if (planList().indexOf(curGid) < 0) loadGrp(planList()[0] || '');
+      if (comboList().every(c => c.id !== curCid)) loadCombo((comboList()[0] || {}).id || '');
     }
 
 
@@ -766,13 +869,14 @@
       paintCasSeg();
     }
 
-    /** 伤亡那对「每日 / 每周」按钮的高亮：与 bodyBox 的 data-casset 同源 */
-    function paintCasSeg() {
-      const cur = bodyBox.dataset.casset === 'week' ? 'week' : 'day';
-      qa('[data-act="casSet"]').forEach(b => {
-        b.classList.toggle('on', b.getAttribute('data-set') === cur);
-      });
+    /** 伤亡那对「每日 / 每周」：与简报组合页那颗是同款滑块，只是字长一点 */
+    function paintCasSeg(animate) {
+      const box = q('[data-f="casseg"]');
+      if (!box) return;
+      mountPer(box, PER_WORD.casseg);
+      paintPer(box, bodyBox.dataset.casset === 'week' ? 'week' : 'day', animate);
     }
+
 
     /** 界面手感那一组：滑杆初值、读数、分类树的预览、长按参数 */
     function paintUi() {
@@ -785,6 +889,7 @@
         paintRv(r);
       });
       if (HT.applyNav) HT.applyNav(bodyBox, cfg.ui && cfg.ui.nav);
+      if (HT.applyUi) HT.applyUi(bodyBox, cfg.ui);
       wireHold();
       paintCasSeg();
     }
@@ -830,49 +935,49 @@
         ov[r.cfg2] = p ? String(p.value).trim() : (cfg[r.cfg2] == null ? '' : cfg[r.cfg2]);
         ov[r.dir] = readDir(r.dir);
       });
-      /* 编辑器里这一组先收进内存，再把整份结构交出去：
-         当前这一组要过 prune / tooLong（它可能刚被改过），其余组原样带着。 */
-      grpStash();
+      /* 编辑器里这一份组合先收进内存，再把整份结构交出去：
+         当前这份要过 prune / tooLong（它可能刚被改过），其余组合原样带着。 */
+      comboStash();
       const c = Object.assign({}, cfg, ov, {
         /* 界面手感：嵌套一层，按 part + key 组装。
            与 cfg.ui 深合并，将来多一个没画出来的 part 也不会被这份覆盖掉。 */
         ui: mergeUi(cfg.ui, uiFromDom()),
-        /* 方案：标题栏那颗日 / 周与这里的分段按钮切的是同一个键 */
-        period: planKey,
+        /* 周期：**不改**。简报组合页顶上那颗日 / 周切的是"我在编哪一叠"，
+           是看一眼、改一句就走的临时态；而 cfg.period 是"这一期出日报还是周报"，
+           归标题栏那颗管（1.13.0）。
+           早先这里写 period: planKey，等于"打开设置改一句周报的措辞，
+           存完标题栏自己跳成周报"——主控在面板上，不该被配置页偷偷改掉。 */
+        period: cfg.period === 'week' ? 'week' : 'day',
         /* 不截断（见 editor.js 里 flush 的注释）：超长的段落由下面的 tooLong 拦下来，
            让用户自己删，而不是替他剪一刀然后假装保存成功。 */
-        groups: groups.map(g => ({
-          id: g.id,
-          name: g.name,
-          period: g.period,
-          tpls: g.tpls.map(t => ({ id: t.id, title: t.title, on: t.on, text: String(t.text || '') }))
+        combos: combos.map(cb => ({
+          id: cb.id,
+          name: cb.name,
+          period: cb.period,
+          tpls: cb.tpls.map(t => ({ id: t.id, title: t.title, on: t.on, text: String(t.text || '') }))
         })),
-        plans: {
-          day: { groups: plans.day.groups.slice() },
-          week: { groups: plans.week.groups.slice() }
-        }
+        /* 当前这份就是这一期要出的：同周期可以有多个组合，选哪份来编 = 出哪份。
+           另一个周期的选择原样留着（没碰它，就不该被这次保存改掉）。 */
+        pick: Object.assign({}, cfg.pick, curCid ? { [planKey]: curCid } : {})
       });
-      /* templates / weekTemplates 是派生视图（normalizeCfg 从第一个日 / 周组抄出来）。
-         留着它们，等于把"旧的那一份正文"也交上去；删掉，由 groups 重新派生。 */
+      /* templates / weekTemplates 早已退役（1.13.0）：它们曾经是"与组合里那份
+         同一个数组"的派生视图，最容易被误改。删掉，只留 combos 一处真源。 */
       delete c.templates;
       delete c.weekTemplates;
       /* 失效占位符在 domain 层清（那里才知道字段目录）。
          记下"哪一段掉了哪几个"，只报总数等于让人自己去找半句话。
-         所有组都要清：另一组可能是从老配置一路带过来的，里面的占位符
+         所有组合都要清：另一份可能是从老配置一路带过来的，里面的占位符
          早就撤了，攒着不清迟早某天装进正文。 */
       const drops = [];
-      c.groups.forEach(g => {
-        g.tpls.forEach((t, i) => {
+      const tooLong = [];
+      c.combos.forEach(cb => {
+        cb.tpls.forEach((t, i) => {
           const r = HT.prune(t.text);
           t.text = r.text;
           if (r.dropped) drops.push({ title: t.title || ('第' + (i + 1) + '段'), n: r.dropped, gone: r.gone });
+          if (t.text.length > HT.TPL_MAX) tooLong.push({ n: t.text.length, title: t.title || '未命名段落' });
         });
       });
-      const allTpls = [];
-      c.groups.forEach(g => g.tpls.forEach(t => allTpls.push(t)));
-      const tooLong = allTpls
-        .map(t => ({ n: t.text.length, title: t.title || '未命名段落' }))
-        .filter(x => x.n > HT.TPL_MAX);
       return { cfg: HT.normalizeCfg(c), drops, tooLong };
     }
 
@@ -930,23 +1035,63 @@
         + why + '这一步已经改在你的模板里，再保存一次就不会提示。';
     }
 
-    /** 只重置正在编的那一组的模板。
+    /** 只重置正在编的那一份组合的段落。
      *
      *  内勤把某一段改坏了，最需要的是"回到出厂那几段"，而不是连框选区域、字号、
-     *  屏蔽规则一起重设。只重置**这一组**——想把周报也恢复出厂，切过去再按一次。
-     *  不做 confirm，也不再长按（1.12.17 起长按只留给「恢复默认」）：
+     *  屏蔽规则一起重设（那是「恢复默认」）。只重置**这一份**——想把周报也恢复，
+     *  切过去再按一次。
+     *  不做 confirm，也不再长按（长按只留给「恢复默认」与「删除组合」）：
      *  它是普通按钮，第一下上膛、第二下动手，见 arm()。 */
     function tplReset() {
-      const g = grpOf(curGid);
-      if (!g) return;
-      const week = g.period === 'week';
+      const c = comboOf(curCid);
+      if (!c) return;
+      const week = c.period === 'week';
       ed.resetTo(week ? HT.DEFAULT_WEEK_TEMPLATES : HT.DEFAULT_TEMPLATES);
-      /* 名字也一起复位：出厂组叫「周基础套件」，改了名却留着旧名，
-         下次从方案列表里就认不出这是刚恢复过的那一组。 */
-      g.name = week ? '周基础套件' : '日基础套件';
-      msg('片段组已恢复，记得保存');
-      renderGrp();
+      /* 只有出厂那两份组合才复名字：用户自建的「专项整治」被改成「日常简报」，
+         下次从列表里就认不出这是他自己那份。 */
+      const isFactory = c.id === 'c-day' || c.id === 'c-week';
+      if (isFactory) c.name = week ? '周报' : '日常简报';
+      msg('这一份组合的段落已恢复，记得保存');
       renderPlan();
+    }
+
+    /** 新建一份组合：一段空白、周期跟当前这一叠，直接选中它。
+     *  为什么一开始就选中：新建一份却看不见它在稿子里的位置，
+     *  下一步还得自己去下面找它——多做一步，还会以为没建上。 */
+    function comboAdd() {
+      if (combos.length >= HT.MAX_COMBOS) { msg('最多 ' + HT.MAX_COMBOS + ' 份组合'); return; }
+      comboStash();
+      const n = comboList().length + 1;
+      const c = {
+        id: newCid(),
+        name: '新组合' + n,
+        period: planKey,
+        tpls: [{ id: newTplId(), title: '第1段', on: true, text: '' }]
+      };
+      combos.push(c);
+      curCid = c.id;
+      ed.load(c.tpls);
+      renderPlan();
+      msg('已新建组合，记得保存');
+    }
+
+    /** 删掉正在编的这一份：连段落一起消失，没有撤销（按钮是长按 + 警告色）。
+     *  这一叠只剩一份时不动手——删空了归一化会补回出厂那份，
+     *  "删掉又冒出来"会让人以为没保存上。 */
+    function comboDel() {
+      const c = comboOf(curCid);
+      if (!c) return;
+      if (comboList().length <= 1) {
+        msg('这是「' + pTxt(planKey) + '」唯一的一份组合，想换内容请新建后再删');
+        return;
+      }
+      const name = c.name;
+      combos = combos.filter(x => x.id !== c.id);
+      curCid = '';
+      const next = comboList()[0];
+      if (next) loadCombo(next.id);
+      else { renderPlan(); if (ed) ed.load([]); }
+      msg('已删除「' + name + '」，记得保存');
     }
 
     async function reset() {
@@ -1058,6 +1203,18 @@
       const nsec = e.target.closest ? e.target.closest('[data-navsec]') : null;
       if (nsec) { foldSec(nsec.getAttribute('data-navsec')); return; }
 
+      /* 日 / 周的滑块：简报组合页那颗切"编哪一叠"，伤亡页那颗切"填哪一套"。
+         它们不是 button[data-act]（.ht-per 里的按钮只带 data-per），
+         所以得在 data-act 之前认——否则会落到"点了空白处"那条分支上。 */
+      const per = e.target.closest ? e.target.closest('.ht-per [data-per]') : null;
+      if (per) {
+        const box = per.closest('.ht-per');
+        const to = per.getAttribute('data-per') === 'week' ? 'week' : 'day';
+        if (box.getAttribute('data-f') === 'tpseg') setPlan(to);
+        else if (box.getAttribute('data-f') === 'casseg') { casShow(to); paintCasSeg(true); }
+        return;
+      }
+
       /* 同比的方向按钮：点一下在「增加 / 减少」之间翻，后面的「上升 / 下降」跟着变。
          只改界面，存盘走 collect（与旁边的数字一起收）。 */
       const dir = e.target.closest ? e.target.closest('.st-dir[data-dir]') : null;
@@ -1144,115 +1301,27 @@
         return;
       }
 
-      /* ── 简报方案：切方案、调组序、移出 / 加入（1.12.15）──────
-         这些都是"这一份方案接哪几个组"，改的是 plans，不动任何组的内容。 */
-      if (act === 'planSet') { setPlan(b.getAttribute('data-plan')); return; }
-
-      if (act === 'planUp' || act === 'planDown' || act === 'planOut' || act === 'planIn') {
-        const id = b.getAttribute('data-gid');
-        const list = planList();
-        const i = list.indexOf(id);
-        if (act === 'planIn') {
-          if (i < 0) list.push(id);
-        } else if (act === 'planOut') {
-          /* 至少留一组：空方案会被归一化回落成默认组，界面上"移空了"、
-             保存后又冒出默认组，人只会以为没保存上。 */
-          if (i >= 0 && list.length > 1) {
-            list.splice(i, 1);
-            if (curGid === id) loadGrp(list[0]);
-          }
-        } else if (i >= 0) {
-          const j = act === 'planUp' ? i - 1 : i + 1;
-          if (j >= 0 && j < list.length) {
-            list[i] = list[j];
-            list[j] = id;
-          }
-        }
-        renderPlan();
+      /* ── 简报组合（1.13.0）：切日 / 周、选一份来编、新建 / 改名 / 删除 ──
+         组合是"一份完整的稿子"，所以这里的动作都不碰别的组合。 */
+      if (act === 'comboPick') {
+        const id = b.getAttribute('data-cid');
+        if (id && id !== curCid) loadCombo(id);
         return;
       }
+      if (act === 'comboAdd') { comboAdd(); return; }
 
-      if (act === 'grpPick') {
-        loadGrp(b.getAttribute('data-gid'));
-        /* 下一步就是编它：点组名顺手切到「片段组」那一页。
-           留在方案列表里，人还得自己去左边找一遍——那是多做一步。 */
-        showPane('tpl.group');
-        return;
-      }
-
-      /* 新建一个片段组：一段空白、周期跟当前方案，直接接在本方案末尾并选中它。
-         为什么一开始就加到方案里：新建一个组却看不见它在稿子里的位置，
-         下一步还得自己去下面找它、点加入——多做一步，还会以为没建上。 */
-      if (act === 'grpAdd') {
-        if (groups.length >= HT.MAX_GROUPS) { msg('最多 ' + HT.MAX_GROUPS + ' 个片段组'); return; }
-        grpStash();
-        const id = newGid();
-        const g = {
-          id,
-          name: '新套件' + (groups.length + 1),
-          period: planKey,
-          tpls: [{ id: newTplId(), title: '第1段', on: true, text: '' }]
-        };
-        groups.push(g);
-        planList().push(id);
-        loadGrp(id);
-        /* 新建的组是空的：直接送到编辑它那一页，下一步就是往里面加段 */
-        showPane('tpl.group');
-        msg('已新建片段组，记得保存');
-        return;
-      }
-
-      /* 删掉一个组：从组列表与两个方案里一起摘掉。
-         删到一组不剩时归一化会补回出厂两组——但这属于"把结构删空了"，
-         所以先问一句。 */
-      if (act === 'grpDel') {
-        /* 按钮在页标题栏里，没有 data-gid：它删的永远是下面正编着的这一组 */
-        const id = b.getAttribute('data-gid') || curGid;
-        const g = grpOf(id);
-        if (!g) return;
-        if (!arm('grpDel:' + id, '再点一次「删除组」确认：' + (g.tpls || []).length +
-          ' 段模板一起删除，接在某个方案里也会一并移出；改完仍要点保存')) return;
-        groups = groups.filter(x => x.id !== id);
-        ['day', 'week'].forEach(k => {
-          plans[k].groups = plans[k].groups.filter(x => x !== id);
-        });
-        if (curGid === id) {
-          curGid = '';
-          loadGrp(planList()[0] || (groups[0] && groups[0].id) || '');
-          if (!curGid) { renderPlan(); renderGrp(); }
-        } else {
-          renderPlan();
-        }
-        msg('已删除片段组，记得保存');
-        return;
-      }
-
-      /* 组长按哪个周期取数。这一颗不是"写法"、是**取数窗口**：
-         日组按 24 小时算，周组按本周算。改它等于换这一组所有句子的数。 */
-      if (act === 'grpCycle') {
-        const id = b.getAttribute('data-gid');
-        const g = grpOf(id);
-        const to = b.getAttribute('data-cycle') === 'week' ? 'week' : 'day';
-        if (!g || g.period === to) return;
-        g.period = to;
-        renderGrp();
-        renderPlan();
-        msg('这一组改按' + pTxt(to) + '窗口取数，记得保存');
-        return;
-      }
-
-      /* 行内改名：点组名变输入框，回车 / 失焦提交，Esc 取消。
+      /* 改名：点一下变输入框，回车 / 失焦提交，Esc 取消。
          不用 prompt：那是浏览器原生小窗，在这套界面里像另一个程序弹出来的。 */
-      if (act === 'grpRename') {
-        const id = b.getAttribute('data-gid');
-        const g = grpOf(id);
-        if (!g || !grpBox) return;
+      if (act === 'comboRename') {
+        const c = comboOf(curCid);
+        const nameEl = planBox && planBox.querySelector('.st-pitem.is-cur .st-pname');
+        if (!c || !nameEl) return;
         const inp = document.createElement('input');
         inp.className = 'st-gname-in';
-        inp.value = g.name;
+        inp.value = c.name;
         inp.maxLength = 12;
-        inp.setAttribute('aria-label', '片段组名称');
-        b.replaceWith(inp);
+        inp.setAttribute('aria-label', '组合名称');
+        nameEl.replaceWith(inp);
         inp.focus();
         inp.select();
         let closed = false;
@@ -1260,31 +1329,24 @@
           if (closed) return;
           closed = true;
           if (ok) {
-            const v = HT.normGroupName(inp.value);
-            if (v) g.name = v;
+            const v = HT.normComboName(inp.value);
+            if (v) c.name = v;
           }
-          renderGrp();
           renderPlan();
         };
         inp.addEventListener('blur', () => commit(true));
         inp.addEventListener('keydown', e => {
           if (e.key === 'Enter') { e.preventDefault(); inp.blur(); }
-          else if (e.key === 'Escape') { e.preventDefault(); closed = true; renderGrp(); }
+          else if (e.key === 'Escape') { e.preventDefault(); closed = true; renderPlan(); }
         });
         return;
       }
+
 
       /* 模板的增删改序全在编辑器里（它持有当前组的列表），这里只转一手。
          恢复出厂要问一句"其它设置不受影响"——那句话属于设置页的措辞，
          编辑器不负责弹框。 */
       if (act === 'tplAdd') { ed.add(); return; }
-      /* 切「伤亡」填哪一套。两套行都在 DOM 里，这里只换可见的那一套，
-         切走的那套值仍在自己的输入框里，保存时一并收走。 */
-      if (act === 'casSet') {
-        const k = b.getAttribute('data-set') === 'week' ? 'week' : 'day';
-        casShow(k);
-        return;
-      }
       if (act === 'save') { save(); return; }
       if (act === 'reset') { reset(); return; }
 
@@ -1300,7 +1362,7 @@
         return;
       }
       if (act === 'tplReset') {
-        if (arm('tplReset', '再点一次「重置本组模板」确认：这一组的段回到出厂')) tplReset();
+        if (arm('tplReset', '再点一次「重置」确认：这一份组合的段回到出厂')) tplReset();
         return;
       }
       if (act === 'exp') { exportBackup(); return; }
@@ -1587,9 +1649,10 @@
       },
       save,
       collect,
-      /* 滚的是页面容器（.st-panes）：分类树固定，只有右边这一列在滚 */
+      /* 滚的是内容容器：面板浮层里是 .st-panes，独立设置页里是文档 */
       scrollTop: () => {
-        if (paneBox) paneBox.scrollTop = 0;
+        const box = scrollBox();
+        if (box) box.scrollTop = 0;
         if (navBox) navBox.scrollTop = 0;
       },
       dirty: () => {
