@@ -119,6 +119,11 @@
         const ce = box.querySelector('.st-ce');
         if (ce) syncCnt(ce);
       }
+      /* 结构性变化（开关 / 标题 / 增删 / 换一份）之后叫一声。
+         （1.14.0）「简报组合」页的清单要跟着变：那边接的是库里的 id，
+         这边删了一条、改了标题，那边现在接的那几行得立刻对得上。
+         只在 draw 里叫，打字时不叫——打字走 contenteditable，本来就不重画。 */
+      if (o.onChange) o.onChange();
     }
 
     function syncCnt(ce) {
@@ -577,6 +582,10 @@
       if (t.matches('[data-act="tplTitle"]')) {
         const i = Number(t.closest('.st-tpl').dataset.i);
         if (list[i]) list[i].title = t.value;
+        /* 标题是"一份组合里那一行写什么"的唯一来源（1.14.0 拆页后
+           组合页只存 id，行上的字全来自库）。这里不通知的话，
+           改了标题要等下一次重画才对得上——而组合页就在同一屏上。 */
+        if (o.onChange) o.onChange();
         return;
       }
       if (t.classList && t.classList.contains('st-ce')) {

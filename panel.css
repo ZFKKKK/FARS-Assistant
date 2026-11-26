@@ -3192,6 +3192,43 @@
   font-weight: var(--ht-w-bold);
 }
 
+/* 组合里"接的那几段"（1.14.0）：行是**引用**，不是正文。
+   点行不做什么，动作在右边三颗（上移 / 下移 / 移出）——所以行本身不给指针手型，
+   免得让人以为点一下能编辑器打开。 */
+.st-picklist { margin: var(--ht-s3) 0 var(--ht-s2); }
+.st-picklist .st-pick { cursor: default; }
+/* 被「文字模板」页关掉的模板仍列在这里，只是这一期不进稿子。
+   灰掉名字 + 标一句「已停用」；直接藏掉的话，人会以为"我明明加过"。 */
+.st-pitem.is-off .st-pname { color: var(--ht-ink-3); }
+.st-pitem.is-off .st-pn { opacity: .5; }
+/* 行内图标按钮：图标是**描边**画出来的（HT.ICON 的 path 只有线、没有面），
+   不带 stroke 时 fill 一片黑，13px 下看起来就是"按钮是空的"——
+   首屏实测踩到（1.14.0）：三颗只剩最右那个字符 ✕，前两颗像没画。 */
+.st-pb svg {
+  width: 13px;
+  height: 13px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vertical-align: middle;
+}
+/* 「添加段落」是这一页唯一的"加入"入口，给它一块虚线位：
+   和上面的实心行区分开，读起来是"这里还能放东西"而不是又一颗普通按钮。 */
+.st-addrow { display: flex; margin-top: var(--ht-s2); }
+.st-addrow .st-btn {
+  min-width: 0;
+  border: 1px dashed var(--ht-line);
+  background: transparent;
+  color: var(--ht-ink-2);
+}
+.st-addrow .st-btn:hover:not([disabled]) {
+  border-color: var(--ht-ac);
+  background: var(--ht-ac-w);
+  color: var(--ht-ac-d);
+}
+
 /* 配置文件的位置：等宽字，读起来像路径而不是一句说明 */
 .st-path { font-family: var(--ht-mono); font-size: var(--ht-t2); letter-spacing: var(--ht-ls-none); }
 /* 「伤亡」里每日 / 每周各一套行，同一时刻只显示一套。

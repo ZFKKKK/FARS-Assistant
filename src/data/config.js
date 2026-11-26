@@ -111,8 +111,12 @@
 
   /** 默认模板数（verify 会拿它跟 DEFAULT_TEMPLATES 对账） */
   const NSEG = 4;
-  /** 模板上限：面板标题用 ①–⑥，再多就没有编号可用了 */
+  /** 模板上限：面板标题用 ①–⑥，再多就没有编号可用了。
+   *  （1.14.0）它是**一份组合最多接几段**，不是库的总数——库另有一个上限。 */
   const MAX_TPL = 6;
+  /** 文字模板库的上限（1.14.0）：库共用一份、可以比单份组合的段数多，
+   *  八份组合（MAX_COMBOS）乘以几段各不相同，库要装得下这些"各取所需"。 */
+  const MAX_LIB = 12;
   /** 组合上限（1.13.0）：一屏放得下、也拦住"一个组合一段"的误用。
    *  组合是一份完整的稿子，多于这个数就该想想是不是该合并。 */
   const MAX_COMBOS = 8;
@@ -227,35 +231,38 @@
     }
   ];
 
-  /* ── 简报组合（1.13.0）──────────────────────────────────────
-     出稿结构只有两层：
+  /* ── 文字模板库（1.14.0）────────────────────────────────────
+     一层是"字怎么写"，一层是"这一期用哪几段"——两件事在两页里各管各的：
 
-       原子模板  单段文字（{id, title, on, text}）——编辑器里那张卡片
-       简报组合  一个名字 + 一个周期（日 / 周）+ **自己的一串段落**
+       文字模板  单段文字（{id, title, on, text}）——编辑器里那张卡片，
+                 开关 / 编辑 / 增删都在「文字模板」页
+       简报组合  一个名字 + 一个周期（日 / 周）+ **一串模板 id**（有序），
+                 组合 / 排序 / 加减在「简报组合」页
 
-     组合是（1.12.15）那套「片段组 + 简报方案」的合体：组带着段落、方案带着
-     "接哪几组"，两件事本来就该由同一个人一次决定。分开之后，想改周报的
-     一段话，要在方案页与组页之间来回跳，还得先想清楚"这段属于组还是属于方案"。
+     两页而不是一页（1.14.0 拆开）：原来一张卡片同时长在组合里，想改一句话
+     得先想清楚"我在改哪份组合里的这一段"；同一段文字在日报与周报里各是一份，
+     改一处还得记得去另一处再改一遍。拆开之后文字只写一份，组合只回答
+     "接哪几段、谁在前"——与用户的原话一致：「组合只负责在不同方案里，
+     组合、排序、加减已有的文字模板」。
 
-     周期放在组合上（而不是段落上）：一个组合从头到尾按一种窗口取数，
-     周报要报当日，就把当日那几段**放进周组合**——它在周窗口下取数，
-     W.DAY 仍然是条件时间那一天，与 1.12.x 的"周方案接日套件"结果一致。
-     代价是周组合里那几段是独立的一份（改日报不会动到周报），
-     这是"以组合为主体"必须接受的：组合是一份完整的稿子，不是共享片段的拼接。
+     **库是日 / 周共用的一份**：出厂六条（四条当日 + 两条本周）。日报组合引用
+     那四条，周报引用全部六条。这是"文字只写一遍"的前提，代价是改一条会同时
+     改到所有用到它的组合——这正是集中管理要的效果，不是副作用。
 
-     同周期可以有多个组合（比如「日常简报」与「专项简报」），
-     标题栏那颗日 / 周切的是"该周期当前选中的那一个"（cfg.pick）。 */
+     周期放在组合上（而不是模板上）：一个组合从头到尾按一种窗口取数，
+     周报要报当日，就把当日那几段**接进周组合**——它在周窗口下取数，
+     W.DAY 仍然是条件时间那一天。 */
+  const DEFAULT_LIB = DEFAULT_TEMPLATES.concat(DEFAULT_WEEK_TEMPLATES)
+    .map(t => ({ id: t.id, title: t.title, on: t.on, text: t.text }));
+
   const DEFAULT_COMBOS = [
-    {
-      id: 'c-day', name: '日常简报', period: 'day',
-      tpls: DEFAULT_TEMPLATES.map(t => Object.assign({}, t))
-    },
+    { id: 'c-day', name: '日常简报', period: 'day', ids: DEFAULT_TEMPLATES.map(t => t.id) },
     {
       /* 周报 = 本周两段 + 当日四段：周日与周一这两天既要报本周、也要报当日，
          这是原来的手工流程，也是旧「周方案接周套件 + 日套件」的结果。
          两段周报文字在前、四段当日文字在后，与旧拼接顺序逐段一致。 */
       id: 'c-week', name: '周报', period: 'week',
-      tpls: DEFAULT_WEEK_TEMPLATES.concat(DEFAULT_TEMPLATES).map(t => Object.assign({}, t))
+      ids: DEFAULT_WEEK_TEMPLATES.concat(DEFAULT_TEMPLATES).map(t => t.id)
     }
   ];
 
@@ -426,8 +433,12 @@
     /* 手填的基准时间，'YYYY-MM-DDTHH:MM:SS' 本地时间；空串 = 自动。
        它是取数的右端：当日窗口 = 它往前推 24 小时，YTD 与同比也都以它为准。 */
     baseAt: '',
-    /* 简报组合（1.13.0）：模板的唯一真源。每个组合自带周期与一串段落，
-       出稿 = 取当前周期的那个组合，按段落顺序渲染。 */
+    /* 文字模板库（1.14.0）：一段一段的文字本身，日 / 周共用这一份。
+       改一条会同时改到所有接了它的组合——这是"文字只写一遍"的前提。
+       「简报组合」页只管接哪几段、谁在前（combos[].ids）。 */
+    tpls: DEFAULT_LIB,
+    /* 简报组合：一个名字 + 一个周期 + 一串模板 id（有序）。
+       出稿 = 取当前周期的那个组合，按 ids 的顺序从库里取段渲染。 */
     combos: DEFAULT_COMBOS,
     /* 每个周期当前选中的组合 id（同周期可以有多个组合）。
        标题栏那颗日 / 周切的就是这个：day 取 pick.day，week 取 pick.week。
@@ -687,45 +698,56 @@
     return s || '未命名组合';
   };
 
-  /** 一个组合：周期只认 day / week，正文交回 normTemplates——
-   *  占位符迁移、标题别名、开关兜底都在那里，这里只补组合自己的两件事。 */
-  const normCombo = (c, i, up) => {
-    const period = c && c.period === 'week' ? 'week' : 'day';
-    const id = c && CID_OK.test(String(c.id || '')) ? String(c.id) : ('c-' + (i + 1));
-    return {
-      id,
-      name: normComboName(c && c.name),
-      period,
-      /* legacy 只在"读到的是更早那版、段落还是空"时有用（0.8 的勾选数组），
-         normTemplates 里那条 `legacy[i] → on` 的迁移就是为它留的。 */
-      tpls: normTemplates(c && c.tpls, c && c.legacy, !!(up && period === 'day'),
-        period === 'week' ? DEFAULT_WEEK_TEMPLATES : DEFAULT_TEMPLATES)
-    };
+  /** 一份组合里那串模板 id：只认库里真有的、去重、保序、截到 MAX_TPL。
+   *  顺序就是出稿顺序，所以**保序**是这套里最重要的一条。 */
+  const normIds = (list, lib) => {
+    const has = Object.create(null);
+    (lib || []).forEach(t => { has[t.id] = 1; });
+    const out = [];
+    (Array.isArray(list) ? list : []).forEach(x => {
+      const id = String(x == null ? '' : x);
+      if (!has[id] || out.indexOf(id) >= 0) return;
+      out.push(id);
+    });
+    return out.slice(0, MAX_TPL);
   };
 
-  const freshCombos = () => DEFAULT_COMBOS.map(c => ({
-    id: c.id, name: c.name, period: c.period,
-    tpls: c.tpls.map(t => Object.assign({}, t))
-  }));
+  /** 一个组合：一个名字 + 一个周期 + 一串模板 id（1.14.0）。
+   *
+   *  老配置（1.13.x 及以前）把段落**直接嵌**在组合里：那时组合是一份完整的稿子，
+   *  段落是它自己的拷贝。现在库独立出来，这里把 `tpls[].id` 摘成 ids，
+   *  正文由 `libFromCombos` 另行抽进库——两处各做一件事，迁移只有这一条路。 */
+  const normCombo = (c, i, lib) => {
+    const period = c && c.period === 'week' ? 'week' : 'day';
+    const id = c && CID_OK.test(String(c.id || '')) ? String(c.id) : ('c-' + (i + 1));
+    const raw = Array.isArray(c && c.ids) ? c.ids
+      : ((c && Array.isArray(c.tpls)) ? c.tpls.map(t => t && t.id) : []);
+    /* legacy 只在"读到的是更早那版"时有用（0.8 的勾选数组），
+       它管的是段落开关，现在归库，由 libFromCombos → normLib 处理。 */
+    return { id, name: normComboName(c && c.name), period, ids: normIds(raw, lib) };
+  };
 
   /** 组合列表：丢掉认不出的项、撞 id 的加后缀；一个都没有则回落到出厂两个。
    *  并且**每个周期至少留一个**：标题栏那两颗按钮不能有任何一颗切到空稿——
-   *  「切到日结果什么都没有」是最难查的一种。 */
-  const normCombos = (raw, up) => {
+   *  「切到日结果什么都没有」是最难查的一种。
+   *  一段都没接的组合补上库里第一条：空组合出的是空稿，那比"接错一段"更难查。 */
+  const normCombos = (raw, lib) => {
     const list = Array.isArray(raw) ? raw : [];
     const out = [];
     const seen = Object.create(null);
     list.forEach((c, i) => {
       if (!c || typeof c !== 'object') return;
-      const one = normCombo(c, i, up);
+      const one = normCombo(c, i, lib);
       let id = one.id;
       let k = 2;
       while (seen[id]) id = one.id + '-' + (k++);
       one.id = id;
       seen[id] = 1;
+      if (!one.ids.length && lib && lib.length) one.ids = [lib[0].id];
       out.push(one);
     });
-    if (!out.length) return freshCombos();
+    /* 出厂那两份本身就是 raw 格式，直接再走一遍，省掉一份"复制段落"的逻辑 */
+    if (!out.length) return normCombos(DEFAULT_COMBOS, lib);
     ['day', 'week'].forEach(p => {
       if (out.some(c => c.period === p)) return;
       const d = DEFAULT_COMBOS.filter(c => c.period === p)[0];
@@ -734,12 +756,83 @@
       let k = 2;
       while (seen[id]) id = d.id + '-' + (k++);
       seen[id] = 1;
-      out.push({ id, name: d.name, period: p, tpls: d.tpls.map(t => Object.assign({}, t)) });
+      out.push({ id, name: d.name, period: p, ids: normIds(d.ids, lib) });
     });
     return out;
   };
 
-  /** 旧形态 → 组合。三条来源（只在升级时走一次，读完就变成 combos）：
+  /** 把一串组合里**内嵌**的段落抽成库（1.14.0 老配置升级用）。
+   *
+   *  同一 id 在好几份组合里都出现时以**先遇到的为准**（日组合排在周组合前面，
+   *  所以周报里那四段当日文字会让位给日报那份）。这一版的取舍是"文字只写一份"，
+   *  因此老配置里"日报改了措辞、周报还是旧文案"的那种分叉会被抹平——
+   *  合并后两处统一成先遇到的那份。 */
+  const libFromCombos = list => {
+    const out = [];
+    const seen = Object.create(null);
+    (Array.isArray(list) ? list : []).forEach(c => {
+      ((c && Array.isArray(c.tpls)) ? c.tpls : []).forEach(t => {
+        if (!t || typeof t !== 'object') return;
+        const id = String(t.id || '');
+        if (!id || seen[id] || out.length >= MAX_LIB) return;
+        seen[id] = 1;
+        out.push({ id, title: t.title, on: t.on, text: t.text });
+      });
+    });
+    return out;
+  };
+
+  /** 库归一化：认不出的项丢掉、id 去重、占位符迁移、标题别名。
+   *  与 normTemplates 的差别只有两处：没有"按位置回落出厂"（库是混合的，
+   *  第 i 条不对应任何固定的出厂模板），以及上限是 MAX_LIB。 */
+  const normLib = (raw, up) => {
+    const list = Array.isArray(raw) ? raw : [];
+    const out = [];
+    const seen = Object.create(null);
+    list.slice(0, MAX_LIB).forEach((t, i) => {
+      if (!t || typeof t !== 'object') return;
+      let id = String(t.id || ('t' + i)).slice(0, 24) || ('t' + i);
+      while (seen[id]) id = id + '_' + i;
+      seen[id] = 1;
+      /* text 优先；只有 blocks 的老配置就地转成 text（与 normTemplates 同一条规则） */
+      const src = typeof t.text === 'string' ? t.text : blocksToText(t.blocks);
+      const text = migrateTokens((up && upgradeSegOnly(src)) || String(src == null ? '' : src).slice(0, 4000));
+      const title0 = String(t.title == null ? '' : t.title).trim().slice(0, 30) || ('第' + (i + 1) + '段');
+      out.push({ id, title: TITLE_ALIAS[title0] || title0, on: t.on !== false, text });
+    });
+    if (!out.length) return DEFAULT_LIB.map(t => Object.assign({}, t));
+    /* 一条都不开等于没有产出，强制留第一条（与 normTemplates 同一条兜底） */
+    if (!out.some(t => t.on)) out[0].on = true;
+    return out;
+  };
+
+  /** 这份配置的库。cfg 没写（归一化之前的裸对象）就用出厂那份 */
+  const libOf = cfg => (cfg && Array.isArray(cfg.tpls) && cfg.tpls.length) ? cfg.tpls : DEFAULT_LIB;
+
+  /** 把一份组合的 ids 解析成模板对象（顺序即出稿顺序）。
+   *  返回的是**拷贝**：组合是只读视图，改它不该动到库。 */
+  const comboTpls = (cfg, c) => {
+    if (!c) return [];
+    const by = Object.create(null);
+    libOf(cfg).forEach(t => { by[t.id] = t; });
+    return (Array.isArray(c.ids) ? c.ids : [])
+      .map(id => by[id]).filter(Boolean)
+      .map(t => Object.assign({}, t));
+  };
+
+  /** 对外暴露的组合对象带 tpls：读稿子的地方（report / segments / checks）
+   *  只关心"这一期有哪几段、什么顺序"，不该各自去实现一遍"ids → 模板"。
+   *  存储里仍然只有 ids，tpls 是解析出来的，不写回。 */
+  const withTpls = (cfg, c) => (c ? Object.assign({}, c, { tpls: comboTpls(cfg, c) }) : null);
+
+  /** 全部组合（解析后）。按 id 找一份时用它——直接翻 cfg.combos 拿到的是 raw，
+   *  上面没有 tpls（1.14.0 踩过：segments 的 byId 分支会拿到 undefined）。 */
+  const combosAll = cfg => {
+    const cs = (cfg && Array.isArray(cfg.combos) && cfg.combos.length) ? cfg.combos : DEFAULT_COMBOS;
+    return cs.map(c => withTpls(cfg, c));
+  };
+
+  /** 旧形态 → 组合（内嵌段落的那种，1.13.x 的存储形态）。三条来源：
    *
    *   ① （1.12.15）~（1.12.18）：groups + plans。
    *      方案按序接的组**合成一个组合**（周方案 = 周套件 + 日套件 → 周组合六段）；
@@ -748,7 +841,8 @@
    *      weekSets 里写着 day 的，周组合要带上日那几段，那是那时默认值的含义。
    *   ③ 全空（新装 / 恢复默认传入空对象）：出厂两个组合。
    *
-   *  这里只拼结构，不做归一化——normCombos 会统一过一遍 normTemplates。 */
+   *  （1.14.0）这里产出的仍然是"段落嵌在组合里"的中间态，交给 normalizeCfg 的
+   *  那一步拆成"库 + ids"——迁移只写一遍，别在这里又拆一次。 */
   const combosFromLegacy = c => {
     const groups = (c && Array.isArray(c.groups) ? c.groups : [])
       .filter(g => g && typeof g === 'object');
@@ -809,12 +903,12 @@
    *  的调用会一律落到 day——周周期下出来的还是日报那四段，而且不报错。 */
   const periodOfArg = (cfg, period) => ((period || (cfg && cfg.period)) === 'week' ? 'week' : 'day');
 
-  /** 当前周期的所有组合（设置页那一行按周期过滤后列出来）。 */
+  /** 当前周期的所有组合（设置页那一行按周期过滤后列出来；带解析好的 tpls）。 */
   const combosOf = (cfg, period) => {
     const p = periodOfArg(cfg, period);
     const cs = (cfg && Array.isArray(cfg.combos) && cfg.combos.length) ? cfg.combos : DEFAULT_COMBOS;
     const out = cs.filter(c => c.period === p);
-    return out.length ? out : cs.slice(0, 1);
+    return (out.length ? out : cs.slice(0, 1)).map(c => withTpls(cfg, c));
   };
 
   /** 这一期出哪个组合：pick → 该周期第一个 → 第一个。
@@ -826,7 +920,7 @@
     const cs = (cfg && Array.isArray(cfg.combos) && cfg.combos.length) ? cfg.combos : DEFAULT_COMBOS;
     const want = cfg && cfg.pick && cfg.pick[p];
     const hit = want ? cs.filter(c => c.id === want && c.period === p)[0] : null;
-    return hit || cs.filter(c => c.period === p)[0] || cs[0] || null;
+    return withTpls(cfg, hit || cs.filter(c => c.period === p)[0] || cs[0] || null);
   };
 
   /** 每个周期选中的组合：pick 指向的不存在 / 周期对不上时，回落到该周期第一个。 */
@@ -844,12 +938,10 @@
   /** 所有组合的所有原子模板（扁平）。
    *  校验类判断要问的是"正文到底用不用这个字段"——问的是整份配置里
    *  所有可能进正文的段，不是一个组合当前的这几段。 */
-  const tplsAll = cfg => {
-    const cs = (cfg && Array.isArray(cfg.combos) && cfg.combos.length) ? cfg.combos : DEFAULT_COMBOS;
-    const out = [];
-    cs.forEach(c => (c.tpls || []).forEach(t => { if (t) out.push(t); }));
-    return out;
-  };
+  /** 整份配置里所有可能进正文的段（1.14.0 起就是库本身）。
+   *  校验类判断要问的是"正文到底用不用这个字段"——问的是所有可能进正文的段，
+   *  不是当前这一份组合当前接的那几段。库是共用的一份，正好是这个问题。 */
+  const tplsAll = cfg => libOf(cfg).map(t => Object.assign({}, t));
 
   /** 这一期的周期（导出文件名与校验口径用它）。
    *  一个组合只有一种周期，所以这里恒为一个值；留着这个函数是因为
@@ -864,20 +956,25 @@
     const tplUpgrade = !(c && c.tplVer === DEFAULT_CFG.tplVer);
     const cfg = Object.assign({}, DEFAULT_CFG, c || {});
 
-    /* ── 简报组合（1.13.0）───────────────────────────────────
-       · 已经是 combos 的（这一版及以后存的）：直接归一化；
-       · 老配置：combosFromLegacy 把 groups/plans（1.12.15）~18 或
-         templates/weekTemplates（更早）拼成组合，见那里的注释。
-       迁移只做一次：归一化之后 cfg.combos 一定有值，下次读回来走上面那条。 */
-    if (c && Array.isArray(c.combos) && c.combos.length) {
-      cfg.combos = normCombos(c.combos, tplUpgrade);
-    } else {
-      cfg.combos = normCombos(combosFromLegacy(c), tplUpgrade);
-    }
+    /* ── 文字模板库 + 简报组合（1.14.0）─────────────────────
+       一层是"字怎么写"（库：cfg.tpls），一层是"这一期接哪几段、谁在前"
+       （组合：cfg.combos[].ids）。两个真源，各写各的，谁也不派生谁。
+
+       迁移只有一条路：
+         · 老配置（1.13.x 及以前）把段落嵌在组合里 → libFromCombos 抽成库，
+           normCombo 那边同时把 `tpls[].id` 摘成 ids；
+         · 更老的 groups/plans、templates/weekTemplates 先由 combosFromLegacy
+           拼成"内嵌段落"的组合，再走上面那一条。
+       幂等：升级完 cfg.tpls 一定有值、组合一定只有 ids，下次读回来走不到迁移。 */
+    const rawCombos = (c && Array.isArray(c.combos) && c.combos.length)
+      ? c.combos : combosFromLegacy(c);
+    const rawLib = (c && Array.isArray(c.tpls) && c.tpls.length) ? c.tpls : null;
+    cfg.tpls = normLib(rawLib || libFromCombos(rawCombos), tplUpgrade);
+    cfg.combos = normCombos(rawCombos, cfg.tpls);
     cfg.pick = normPick(c && c.pick, cfg.combos);
     /* 老键全删：留着会被下次 saveCfg 原样写回去，然后某天又被读出来用一遍。
-       templates / weekTemplates 也不再派生——那份"与组合里的 tpls 是同一个数组"
-       的视图最容易被误改，读的地方一律改走 comboOf。 */
+       templates / weekTemplates 曾经是"与组合里那份同一个数组"的派生视图，
+       最容易被误改，（1.14.0）连组合里的段落也不再存一份，只存 ids。 */
     ['groups', 'plans', 'templates', 'weekTemplates', 'daySets', 'weekSets']
       .forEach(k => { delete cfg[k]; });
     cfg.period = cfg.period === 'week' ? 'week' : 'day';
@@ -1218,12 +1315,14 @@
   }
 
   Object.assign(HT, {
-    META, NSEG, MAX_TPL, MAX_COMBOS, AUTO_KEYS, DEFAULT_TEMPLATES, DEFAULT_WEEK_TEMPLATES,
-    DEFAULT_COMBOS, DEFAULT_CFG, DEFAULT_PROFILE,
+    META, NSEG, MAX_TPL, MAX_LIB, MAX_COMBOS, AUTO_KEYS, DEFAULT_TEMPLATES, DEFAULT_WEEK_TEMPLATES,
+    DEFAULT_LIB, DEFAULT_COMBOS, DEFAULT_CFG, DEFAULT_PROFILE,
     UI_PARAMS, DEFAULT_UI, normUi,
     CAS_FIRE_YOY_TEXT,
-    normAnchor, normBaseAt, normalizeCfg, normalizeSegments, normTemplates, blocksToText, exportColsOf,
-    normComboName, normCombos, normCombo, combosFromLegacy, combosOf, comboOf, normPick,
+    normAnchor, normBaseAt, normalizeCfg, normalizeSegments, normTemplates, normLib,
+    blocksToText, exportColsOf,
+    normComboName, normCombos, normCombo, combosFromLegacy, libFromCombos,
+    combosOf, comboOf, normPick, combosAll, comboTpls, libOf, normIds,
     tplsAll, setsOf,
     loadCfg, saveCfg,
     resetTemplates, exportCfg, importCfg, storageInfo

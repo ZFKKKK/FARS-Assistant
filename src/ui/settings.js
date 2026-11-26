@@ -106,7 +106,11 @@
 
     const root = host;
     const pop = root.querySelector('[data-f="pop"]');
-    const tplsBox = root.querySelector('[data-f="tpls"]');
+    /* 两页两个容器（1.14.0）：
+         libBox  —— 「文字模板」页，编辑器挂在这里，装的是**库**；
+         pickBox —— 「简报组合」页，画的是当前组合**接的那几段**（引用，不是正文）。 */
+    const libBox = root.querySelector('[data-f="lib"]');
+    const pickBox = root.querySelector('[data-f="picklist"]');
     /* 提示条跟着按钮走：挂在头部时它也在头部，否则在页脚 */
     const msgEl = (headActs || root).querySelector('[data-f="msg"]');
     const bodyBox = root.querySelector('.st-body');
@@ -246,6 +250,12 @@
         const arrived = Math.abs(box.scrollTop - lockTop) <= 2;
         if (!arrived && Date.now() < lockUntil) return;
         lockKey = '';
+        /* 到了就停在这儿：目标页就是用户点的那一项，不再重算。
+           重算会把靠近底部的几页改成"最后一页"——「云端」下面还压着「版本」，
+           点到云端、滚到底，左边就亮成版本（1.14.0 多了一页之后踩到：
+           ui-audit 量「云端顺序」时读到的行是版本页的）。
+           用户自己再滚一次，才交回给下面的跟随。 */
+        if (arrived) return;
       }
       const list = Array.prototype.slice.call(paneBox.querySelectorAll('.st-pane'));
       if (!list.length) return;
@@ -447,29 +457,24 @@
       casShow(planKey);
       /* 界面手感：滑杆初值 + 读数 + 长按参数（都由 cfg.ui 推） */
       paintUi();
-      /* 整份组合列表留一份在内存里，编辑器只装当前这一份。
-         为什么不是"编哪份就从 cfg 读哪份"：切走点几下、切回来再点保存时，
-         另一份得原样交回去——每次都从 cfg 读，等于把上一次的改动扔掉。 */
+      /* 库与组合各留一份在内存里：编辑器编的是**库**，组合只存"接哪几段"。
+         为什么都留副本：切来切去、改一半没保存就点别的，最后一次改动还得在；
+         每次都从 cfg 读，等于把上一次的改动扔掉。 */
+      lib = (cfg.tpls || []).map(t => Object.assign({}, t));
       combos = (cfg.combos || []).map(c => ({
         id: c.id,
         name: c.name,
         period: c.period === 'week' ? 'week' : 'day',
-        tpls: (c.tpls || []).map(t => Object.assign({}, t))
+        ids: (c.ids || []).slice()
       }));
       /* 打开时先给**当前出稿的那一份**（cfg.pick）：出周报那几天进来就是周报，
          不必先点一下切换。 */
       curCid = (cfg.pick && cfg.pick[planKey]) || '';
       if (!comboOf(curCid)) curCid = (comboList()[0] || {}).id || '';
       paintTpSeg(false);
+      if (ed) ed.load(lib);
       renderPlan();
-      if (ed && curCid) {
-        const c = comboOf(curCid);
-        ed.load((c && c.tpls && c.tpls.length) ? c.tpls : [{
-          id: newTplId(), title: '第1段', on: true, text: ''
-        }]);
-      } else if (ed) {
-        ed.load([]);
-      }
+      renderPick();
       /* 十五页铺开在一页里：先冲一次导航（首屏那一项 + 树上的标记条）。
          先把 curPane 清掉——这一块 DOM 是跨"打开 / 关闭"复用的，上一次在树里
          点过的折叠状态还留着，不清就会把上次的折叠当成这次的首屏。 */
@@ -720,52 +725,78 @@
       if (inp) { try { inp.focus({ preventScroll: true }); } catch (e) { } }
     }
 
-    /* ── 模板编辑器 ───────────────────────────────────────
+    /* ── 文字模板编辑器 ───────────────────────────────────
        列表、编辑区、chip、三级级联全在 src/ui/editor.js（0.25.0 拆出）。
        这里只做一件事：把浮层与提示条注入进去。浮层是中心城区选择器
        共用的，不能让编辑器自己再造一个——同一个抽屉两种开合手感，
        用户会以为点错了。
+
+       （1.14.0）它装的是**库**，不是某一组组合里的段落：改一句话不必先想
+       "我在改哪份组合里的这一段"。改完之后组合那边只是"接的那几段"跟着变字。
        编辑器自己管理自己那棵子树的事件，所以下面的事件分发里
-       再也看不到 tplOn / edit / up / down / del 这些动作了。 */
-    const ed = HT.mountEditor({ box: tplsBox, pop, openPop, closePop, msg });
+       看不到 tplOn / edit / up / down / del 这些动作。
+       onChange 让「简报组合」页的清单跟着更新（改标题、删掉一条之后，
+       那边现在接的这几行要立刻对得上）。 */
+    const ed = HT.mountEditor({
+      box: libBox, pop, openPop, closePop, msg,
+      onChange: () => {
+        libStash();
+        /* 库里删掉一条之后，组合里那串 id 要当场把孤儿摘掉：留着它会显示
+           "（库中已没有这一段）"，而保存时归一化也会把它过滤掉——
+           界面与存储就短暂地不是一个东西，中间那一下最难解释。
+           摘空了补回第一条：空组合出的是空稿，比"接错一段"更难查。 */
+        const live = lib.map(t => t.id);
+        let dirty = false;
+        combos.forEach(c => {
+          const before = (c.ids || []).join(',');
+          c.ids = (c.ids || []).filter(x => live.indexOf(x) >= 0);
+          if (!c.ids.length && live.length) c.ids = [live[0]];
+          if (c.ids.join(',') !== before) dirty = true;
+        });
+        /* 只有 id 列表真的变了才重画组合列表：改标题时每一键都重画会把
+           行内改名框（.st-gname-in）冲掉，人正打着字就丢了。 */
+        if (dirty) renderPlan();
+        renderPick();
+      }
+    });
 
-    /* ── 两层结构：原子模板 → 简报组合（1.13.0）────────────────
-       组合 = 一个名字 + 一个周期 + 自己的一串段落。编辑器一次只装**一个组合**，
-       所以这里持有整份组合列表：
-         combos  —— 内存里的全部组合（日、周混在一起，按 period 过滤）；
-         planKey —— 现在编的是哪一叠（与标题栏那颗日 / 周是同一个维度）；
-         curCid  —— 正在编辑的组合。
+    /* ── 两层：文字模板库 → 简报组合（1.14.0）──────────────────
+       lib     —— 库，日 / 周共用这一份（编辑器持有它）；
+       combos  —— 组合：一个名字 + 一个周期 + 一串模板 **id**；
+       planKey —— 现在看的是哪一叠（与标题栏那颗日 / 周同一个维度）；
+       curCid  —— 当前这一份组合。
 
-       为什么周期在组合上而不是段落上：一个组合从头到尾按一种窗口取数。
-       周报要报当日，就把当日那几段放进周组合——它在周窗口下取数，
-       W.DAY 仍是条件时间那一天，与旧「周方案接日套件」的结果逐段一致。
+       组合里存 id 而不是段落，是因为同一段文字要同时接在日报与周报里：
+       存两份拷贝的话，"改一处还得记得去另一处再改一遍"。代价是改一条
+       会同时改到所有接了它的组合——这正是集中管理要的效果。
 
-       为什么不每个组合各存一份编辑器状态：编辑态（编第几段）归编辑器，
-       这里只在切换时把当前组合收回去（comboStash）。切走再切回来，顺序原样。 */
+       周期在组合上（而不是模板上）：一个组合从头到尾按一种窗口取数。
+       周报要报当日，就把当日那几条**接进周组合**——它在周窗口下取数，
+       W.DAY 仍是条件时间那一天，与旧「周方案接日套件」的结果逐段一致。 */
     const planBox = root.querySelector('[data-f="plan"]');
 
     let planKey = 'day';
+    let lib = [];
     let combos = [];
     let curCid = '';
 
     const comboOf = id => combos.filter(c => c.id === id)[0] || null;
     const comboList = () => combos.filter(c => c.period === planKey);
+    const libOf = id => lib.filter(t => t.id === id)[0] || null;
     const pTxt = p => (p === 'week' ? '周' : '日');
-    const segN = c => ((c && c.tpls) || []).filter(t => t.on !== false).length;
+    /** 这一份组合接的模板（顺序即出稿顺序）。库里已删掉的 id 自动跳过 */
+    const pickTpls = c => ((c && c.ids) || []).map(libOf).filter(Boolean);
+    /** 接了几段"开着的"：关掉的段不进稿子，所以计数只算开着的那些 */
+    const segN = c => pickTpls(c).filter(t => t.on !== false).length;
 
-    function newTplId() {
-      return 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-    }
     function newCid() {
       return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4);
     }
 
-    /** 把编辑器里这一份组合抄回内存（不落盘） */
-    function comboStash() {
-      if (!ed || !curCid) return;
-      const c = comboOf(curCid);
-      if (!c) return;
-      c.tpls = ed.value().map(t => ({
+    /** 把编辑器里这份库抄回内存（不落盘） */
+    function libStash() {
+      if (!ed) return;
+      lib = ed.value().map(t => ({
         id: t.id, title: t.title, on: t.on, text: String(t.text || '')
       }));
     }
@@ -838,32 +869,127 @@
          归一化会补回出厂那份，界面上"删空了、保存后又冒出来"只会让人以为没保存上。 */
       const del = root.querySelector('[data-hold="comboDel"]');
       if (del) del.hidden = list.length <= 1;
+      /* 「重置」只对出厂那两份有意义：自建组合没有"出厂清单"可退，
+         按下去什么也不会发生——不如收起，别给一颗按了没反应的按钮。 */
+      const rb = root.querySelector('[data-act="comboReset"]');
+      if (rb) {
+        const c = comboOf(curCid);
+        rb.hidden = !(c && HT.DEFAULT_COMBOS.some(d => d.id === c.id));
+      }
     }
 
-    /** 换一份组合来编：先把当前这份收回去，再装新的 */
+    /** 这一份组合接的那几段：一串**引用**，顺序即出稿顺序。
+     *
+     *  这里没有正文——改字去「文字模板」页。行内只有三件事：往上、往下、
+     *  移出。关掉的模板照样列出来但标「已停用」：它还在接法里，只是这一期
+     *  不进稿子，直接藏掉会让人以为"我明明加过"。 */
+    function renderPick() {
+      if (!pickBox) return;
+      const c = comboOf(curCid);
+      const ids = (c && c.ids) || [];
+      const rows = ids.map((id, i) => {
+        const t = libOf(id);
+        const off = !t || t.on === false;
+        return '<li class="st-pitem' + (off ? ' is-off' : '') + '" data-tid="' + esc(id) + '">' +
+          '<span class="st-pick">' +
+          '<span class="st-pn">' + (i + 1) + '</span>' +
+          '<span class="st-pname">' + esc(t ? t.title : '（库中已没有这一段）') + '</span>' +
+          (off ? '<span class="st-pmeta">已停用</span>' : '') +
+          '</span>' +
+          '<span class="st-pacts">' +
+          '<button class="st-pb" type="button" data-act="pickUp" data-tid="' + esc(id) + '"' +
+          (i === 0 ? ' disabled' : '') + ' aria-label="上移">' + HT.ICON.arrowUp + '</button>' +
+          '<button class="st-pb" type="button" data-act="pickDown" data-tid="' + esc(id) + '"' +
+          (i === ids.length - 1 ? ' disabled' : '') + ' aria-label="下移">' + HT.ICON.arrowDown + '</button>' +
+          '<button class="st-pb" type="button" data-act="pickOut" data-tid="' + esc(id) + '"' +
+          ' aria-label="从本组合移出">' + HT.ICON.x + '</button>' +
+          '</span></li>';
+      }).join('');
+      const rest = lib.filter(t => ids.indexOf(t.id) < 0);
+      pickBox.innerHTML =
+        '<div class="st-plan-hd"><span class="st-k">本组合接的段</span>' +
+        '<span class="st-pmeta">' + ids.length + ' 段 · 文字模板共 ' + lib.length + ' 条</span></div>' +
+        (rows ? '<ol class="st-plist">' + rows + '</ol>' : '<p class="st-hint">这一段还什么都没接。</p>') +
+        '<div class="st-addrow"><button class="st-btn" type="button" data-act="pickAdd"' +
+        (rest.length ? '' : ' disabled') + '>' +
+        (rest.length ? '添加段落' : '库里没有可加的模板') + '</button></div>';
+    }
+
+    /** 换一份组合来看：只换清单，编辑器那边动都不动（它装的是库） */
     function loadCombo(id) {
       const c = comboOf(id);
-      if (!c || !ed) return;
-      if (curCid && curCid !== id) comboStash();
+      if (!c) return;
       curCid = id;
-      ed.load((c.tpls && c.tpls.length) ? c.tpls : [{
-        id: newTplId(), title: '第1段', on: true, text: ''
-      }]);
       renderPlan();
+      renderPick();
     }
 
-    /** 切日 / 周：换一叠组合来编（每份组合自带周期，所以这里换的是"编哪一叠"） */
+    /** 切日 / 周：换一叠组合来看（每份组合自带周期，所以这里换的是"看哪一叠"） */
     function setPlan(p) {
       const k = p === 'week' ? 'week' : 'day';
       if (k === planKey) return;
-      comboStash();
       planKey = k;
       paintTpSeg(true);
       casShow(k);
+      /* 这一叠里没有刚才看的那份就换第一份——不然上面列表亮着 A、
+         下面的清单还是 B 那几段，两处说的是两件事。 */
+      if (comboList().every(c => c.id !== curCid)) curCid = (comboList()[0] || {}).id || '';
       renderPlan();
-      /* 这一叠里如果没有刚才编的那份（日周不共用段落），就装第一份——
-         不然上面列表亮着 A、下面编辑区还停在 B，两处说的是两件事。 */
-      if (comboList().every(c => c.id !== curCid)) loadCombo((comboList()[0] || {}).id || '');
+      renderPick();
+    }
+
+    /* ── 组合里那几段：加 / 移出 / 排序（1.14.0）────────────── */
+
+    /** 把库里的模板追加到这份组合末尾。加进来的顺序按库里点的那一条，
+     *  不再按库的顺序——"我点的是这一条"应当就是"它排在最后"，
+     *  追问"它在库里排第几"没有意义。 */
+    function pickAdd(id) {
+      const c = comboOf(curCid);
+      if (!c || !id) return;
+      if (c.ids.indexOf(id) >= 0) return;
+      if (c.ids.length >= HT.MAX_TPL) { msg('一份组合最多接 ' + HT.MAX_TPL + ' 段'); return; }
+      c.ids.push(id);
+      renderPick();
+    }
+
+    /** 打开「添加段落」浮层：只列库里还没接上的那些 */
+    function openPickAdd(anchor) {
+      const c = comboOf(curCid);
+      if (!c) return;
+      if (c.ids.length >= HT.MAX_TPL) { msg('一份组合最多接 ' + HT.MAX_TPL + ' 段'); return; }
+      const rest = lib.filter(t => c.ids.indexOf(t.id) < 0);
+      if (!rest.length) { msg('库里每一条都接上了；要加新的去「文字模板」新建'); return; }
+      openPop(anchor,
+        '<div class="st-pop-g">添加段落</div>' +
+        rest.map(t => '<button class="st-pop-i" type="button" data-act="pickAddOne" data-tid="' +
+          esc(t.id) + '">' + esc(t.title) +
+          (t.on === false ? '<span class="st-pmeta">已停用</span>' : '') + '</button>').join(''),
+        false);
+    }
+
+    /** 上移 / 下移：只换这一条的位置，别的段不动 */
+    function pickMove(anchor, d) {
+      const c = comboOf(curCid);
+      if (!c) return;
+      const id = anchor.getAttribute('data-tid');
+      const i = c.ids.indexOf(id);
+      const j = i + d;
+      if (i < 0 || j < 0 || j >= c.ids.length) return;
+      const t = c.ids[i];
+      c.ids[i] = c.ids[j];
+      c.ids[j] = t;
+      renderPick();
+    }
+
+    /** 从这份组合移出：模板本身还在库里，随时能加回来。
+     *  最后一段不许移出——空组合出的是空稿，比"接错一段"更难查。 */
+    function pickOut(anchor) {
+      const c = comboOf(curCid);
+      if (!c) return;
+      if (c.ids.length <= 1) { msg('一份组合至少接一段；想换内容先把别的加进来'); return; }
+      const id = anchor.getAttribute('data-tid');
+      c.ids = c.ids.filter(x => x !== id);
+      renderPick();
     }
 
 
@@ -942,9 +1068,9 @@
         ov[r.cfg2] = p ? String(p.value).trim() : (cfg[r.cfg2] == null ? '' : cfg[r.cfg2]);
         ov[r.dir] = readDir(r.dir);
       });
-      /* 编辑器里这一份组合先收进内存，再把整份结构交出去：
-         当前这份要过 prune / tooLong（它可能刚被改过），其余组合原样带着。 */
-      comboStash();
+      /* 编辑器里那份库先收进内存，再把整份结构交出去：
+         库要过 prune / tooLong（它可能刚被改过），组合只带那串 id。 */
+      libStash();
       const c = Object.assign({}, cfg, ov, {
         /* 界面手感：嵌套一层，按 part + key 组装。
            与 cfg.ui 深合并，将来多一个没画出来的 part 也不会被这份覆盖掉。 */
@@ -955,35 +1081,35 @@
            早先这里写 period: planKey，等于"打开设置改一句周报的措辞，
            存完标题栏自己跳成周报"——主控在面板上，不该被配置页偷偷改掉。 */
         period: cfg.period === 'week' ? 'week' : 'day',
-        /* 不截断（见 editor.js 里 flush 的注释）：超长的段落由下面的 tooLong 拦下来，
+        /* 文字模板库：一段一段的文字本身，日 / 周共用这一份。
+           不截断（见 editor.js 里 flush 的注释）：超长的段落由下面的 tooLong 拦下来，
            让用户自己删，而不是替他剪一刀然后假装保存成功。 */
+        tpls: lib.map(t => ({ id: t.id, title: t.title, on: t.on, text: String(t.text || '') })),
+        /* 组合只存"接哪几段、谁在前"——正文在 tpls 里，这里存 id（1.14.0） */
         combos: combos.map(cb => ({
           id: cb.id,
           name: cb.name,
           period: cb.period,
-          tpls: cb.tpls.map(t => ({ id: t.id, title: t.title, on: t.on, text: String(t.text || '') }))
+          ids: (cb.ids || []).slice()
         })),
         /* 当前这份就是这一期要出的：同周期可以有多个组合，选哪份来编 = 出哪份。
            另一个周期的选择原样留着（没碰它，就不该被这次保存改掉）。 */
         pick: Object.assign({}, cfg.pick, curCid ? { [planKey]: curCid } : {})
       });
       /* templates / weekTemplates 早已退役（1.13.0）：它们曾经是"与组合里那份
-         同一个数组"的派生视图，最容易被误改。删掉，只留 combos 一处真源。 */
+         同一个数组"的派生视图，最容易被误改。删掉，只留 tpls + combos 两处真源。 */
       delete c.templates;
       delete c.weekTemplates;
       /* 失效占位符在 domain 层清（那里才知道字段目录）。
          记下"哪一段掉了哪几个"，只报总数等于让人自己去找半句话。
-         所有组合都要清：另一份可能是从老配置一路带过来的，里面的占位符
-         早就撤了，攒着不清迟早某天装进正文。 */
+         库是共用的一份，清一遍就够——组合里存的是 id，没有正文可清。 */
       const drops = [];
       const tooLong = [];
-      c.combos.forEach(cb => {
-        cb.tpls.forEach((t, i) => {
-          const r = HT.prune(t.text);
-          t.text = r.text;
-          if (r.dropped) drops.push({ title: t.title || ('第' + (i + 1) + '段'), n: r.dropped, gone: r.gone });
-          if (t.text.length > HT.TPL_MAX) tooLong.push({ n: t.text.length, title: t.title || '未命名段落' });
-        });
+      c.tpls.forEach((t, i) => {
+        const r = HT.prune(t.text);
+        t.text = r.text;
+        if (r.dropped) drops.push({ title: t.title || ('第' + (i + 1) + '段'), n: r.dropped, gone: r.gone });
+        if (t.text.length > HT.TPL_MAX) tooLong.push({ n: t.text.length, title: t.title || '未命名段落' });
       });
       return { cfg: HT.normalizeCfg(c), drops, tooLong };
     }
@@ -1042,44 +1168,55 @@
         + why + '这一步已经改在你的模板里，再保存一次就不会提示。';
     }
 
-    /** 只重置正在编的那一份组合的段落。
+    /** 「文字模板」页的重置：整库退回出厂那六条。
      *
-     *  内勤把某一段改坏了，最需要的是"回到出厂那几段"，而不是连框选区域、字号、
-     *  屏蔽规则一起重设（那是「恢复默认」）。只重置**这一份**——想把周报也恢复，
-     *  切过去再按一次。
-     *  不做 confirm，也不再长按（长按只留给「恢复默认」与「删除组合」）：
-     *  它是普通按钮，第一下上膛、第二下动手，见 arm()。 */
-    function tplReset() {
-      const c = comboOf(curCid);
-      if (!c) return;
-      const week = c.period === 'week';
-      ed.resetTo(week ? HT.DEFAULT_WEEK_TEMPLATES : HT.DEFAULT_TEMPLATES);
-      /* 只有出厂那两份组合才复名字：用户自建的「专项整治」被改成「日常简报」，
-         下次从列表里就认不出这是他自己那份。 */
-      const isFactory = c.id === 'c-day' || c.id === 'c-week';
-      if (isFactory) c.name = week ? '周报' : '日常简报';
-      msg('这一份组合的段落已恢复，记得保存');
-      renderPlan();
+     *  它管的是**字**：某几段被改坏了、想从头来一遍。与组合无关——
+     *  组合接不接、怎么排序，这一颗一概不动。
+     *  不做 confirm，也不长按（长按只留给「恢复默认」与「删除组合」）：
+     *  普通按钮，第一下上膛、第二下动手，见 arm()。 */
+    function libReset() {
+      lib = (HT.DEFAULT_LIB || []).map(t => Object.assign({}, t));
+      if (ed) ed.load(lib);
+      renderPick();
+      msg('文字模板已恢复出厂六条，记得保存');
     }
 
-    /** 新建一份组合：一段空白、周期跟当前这一叠，直接选中它。
-     *  为什么一开始就选中：新建一份却看不见它在稿子里的位置，
-     *  下一步还得自己去下面找它——多做一步，还会以为没建上。 */
+    /** 「简报组合」页的重置：这份组合接的段落与名字退回出厂。
+     *
+     *  只对出厂那两份有意义——自建组合没有"出厂清单"可退，那颗按钮在
+     *  renderPlan 里已经收起。正文一概不碰：字归「文字模板」页。
+     *  两段式确认（arm），理由同上一颗。 */
+    function comboReset() {
+      const c = comboOf(curCid);
+      if (!c) return;
+      const def = HT.DEFAULT_COMBOS.filter(d => d.id === c.id)[0];
+      if (!def) { msg('自建的组合没有出厂清单可退'); return; }
+      c.ids = def.ids.slice();
+      c.name = def.name;
+      renderPlan();
+      renderPick();
+      msg('这一份组合已恢复出厂（只改了接哪几段），记得保存');
+    }
+
+    /** 新建一份组合：接库里第一条（周期跟当前这一叠），直接选中它。
+     *  为什么给一段而不是全空：空组合出的是空稿，比"接错一段"更难查。
+     *  为什么一开始就选中：新建一份却看不见它在哪儿，下一步还得自己去找。 */
     function comboAdd() {
       if (combos.length >= HT.MAX_COMBOS) { msg('最多 ' + HT.MAX_COMBOS + ' 份组合'); return; }
-      comboStash();
+      libStash();
       const n = comboList().length + 1;
+      const first = lib.filter(t => t.on !== false)[0] || lib[0];
       const c = {
         id: newCid(),
         name: '新组合' + n,
         period: planKey,
-        tpls: [{ id: newTplId(), title: '第1段', on: true, text: '' }]
+        ids: first ? [first.id] : []
       };
       combos.push(c);
       curCid = c.id;
-      ed.load(c.tpls);
       renderPlan();
-      msg('已新建组合，记得保存');
+      renderPick();
+      msg('已新建组合，接着在下面增减段落，记得保存');
     }
 
     /** 删掉正在编的这一份：连段落一起消失，没有撤销（按钮是长按 + 警告色）。
@@ -1097,7 +1234,7 @@
       curCid = '';
       const next = comboList()[0];
       if (next) loadCombo(next.id);
-      else { renderPlan(); if (ed) ed.load([]); }
+      else { renderPlan(); renderPick(); }
       msg('已删除「' + name + '」，记得保存');
     }
 
@@ -1350,10 +1487,24 @@
       }
 
 
-      /* 模板的增删改序全在编辑器里（它持有当前组的列表），这里只转一手。
-         恢复出厂要问一句"其它设置不受影响"——那句话属于设置页的措辞，
-         编辑器不负责弹框。 */
-      if (act === 'tplAdd') { ed.add(); return; }
+      /* 文字模板的增删改序全在编辑器里（它持有库），这里只转一手。
+         （1.14.0）库不归任何一份组合，所以「新建」进的是库，
+         「重置」退的是整库——两件事都不碰组合接了什么。 */
+      if (act === 'libAdd') { ed.add(); return; }
+      if (act === 'libReset') {
+        if (arm('libReset', '再点一次「重置」确认：六条文字模板回到出厂')) libReset();
+        return;
+      }
+      /* 组合里那几段：加 / 移出 / 上移下移。只动这一份组合的 id 列表。 */
+      if (act === 'comboReset') {
+        if (arm('comboReset', '再点一次「重置」确认：这一份组合回到出厂接法')) comboReset();
+        return;
+      }
+      if (act === 'pickAdd') { openPickAdd(b); return; }
+      if (act === 'pickAddOne') { pickAdd(b.getAttribute('data-tid')); closePop(); return; }
+      if (act === 'pickUp') { pickMove(b, -1); return; }
+      if (act === 'pickDown') { pickMove(b, 1); return; }
+      if (act === 'pickOut') { pickOut(b); return; }
       if (act === 'save') { save(); return; }
       if (act === 'reset') { reset(); return; }
 
@@ -1368,10 +1519,7 @@
         if (arm('syncRestore', '再点一次「还原」确认：用云端那一份覆盖本机设置')) syncRestore();
         return;
       }
-      if (act === 'tplReset') {
-        if (arm('tplReset', '再点一次「重置」确认：这一份组合的段回到出厂')) tplReset();
-        return;
-      }
+
       if (act === 'exp') { exportBackup(); return; }
       if (act === 'imp') { impPick(); return; }
     }

@@ -143,10 +143,14 @@
     minus: icon('<path d="M5 12l14 0"></path>'),
     plus: icon('<path d="M12 5l0 14"></path><path d="M5 12l14 0"></path>'),
     /* ── 编辑器段落操作：上移 / 下移 / 删掉这一段 ── */
+    /* 箭头的两条斜边必须**对称落在轴上**（x=12）：下移那条原来是
+       `M13 13l6 6`（走到 19,19），右边比左边多出 1 格、还整个偏出去 7 格，
+       13px 下渲染出来是一个斜向右下的箭头（看着像「↘」而不是「↓」）。
+       与上面 arrowUp 的两条斜边镜像写：左边 (6,13)→(12,19)，右边 (18,13)→(12,19)。 */
     arrowUp: icon('<path d="M12 5l0 14"></path>' +
       '<path d="M18 11l-6 -6"></path><path d="M6 11l6 -6"></path>'),
     arrowDown: icon('<path d="M12 5l0 14"></path>' +
-      '<path d="M13 13l6 6"></path><path d="M5 13l6 6"></path>'),
+      '<path d="M6 13l6 6"></path><path d="M18 13l-6 6"></path>'),
     trash: icon('<path d="M4 7l16 0"></path>' +
       '<path d="M10 11l0 6"></path><path d="M14 11l0 6"></path>' +
       '<path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12"></path>' +

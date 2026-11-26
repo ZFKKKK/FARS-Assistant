@@ -281,13 +281,17 @@
    *   · 省略              —— 取 cfg.period 那个周期选中的那个
    */
   function comboRef(cfg, ref) {
-    const cs = (cfg && Array.isArray(cfg.combos) && cfg.combos.length) ? cfg.combos : [];
     if (ref && typeof ref === 'object') return ref;
     if (typeof ref === 'string' && ref && ref !== 'day' && ref !== 'week') {
-      const byId = cs.filter(c => c.id === ref)[0];
+      /* 按 id 找要经过 combosAll：cfg.combos 里存的只有 ids（1.14.0），
+         直接翻 raw 拿到的那份没有 tpls，buildSegments 会静默退到出厂模板——
+         表现是"按 id 取组合，出来的却是默认那四段"。 */
+      const all = (cfg && HT.combosAll) ? HT.combosAll(cfg) : [];
+      const byId = all.filter(c => c.id === ref)[0];
       if (byId) return byId;
     }
     if (cfg && HT.comboOf) return HT.comboOf(cfg, (ref === 'week' || ref === 'day') ? ref : undefined);
+    const cs = (cfg && Array.isArray(cfg.combos) && cfg.combos.length) ? cfg.combos : [];
     const p = (ref === 'week' || ref === 'day') ? ref
       : (cfg && cfg.period === 'week' ? 'week' : 'day');
     return cs.filter(c => c.period === p)[0] || cs[0] || null;
