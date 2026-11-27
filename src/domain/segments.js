@@ -230,11 +230,13 @@
         /* 这个同比的口径是**全市总条目**（2026-11-16 定）：与默认模板同一句、同一个字段。
            以前这里是处置同比（车次 ÷ 去年同日车次），统计报告里没有这个数。 */
         s.push(`。出动消防车${nz(y.curTruck)}辆次、消防指战员${nz(y.curPerson)}人次，与去年同比${y.dCyoyAllTxt}。`);
+        /* 全市这句只报轻微火灾的**起数**：那串区县分布是中心城区那句的（2026-11-27
+           用户裁定）。以前这里挂全市的轻微分布，与下一句的 coreMinorList 重复，
+           还把中心城区的分布说成全市的。模板那边同步去掉了 `ph.cur.minor`，
+           两边差一个字「模板等价性比对」就红——改这里必须连默认模板一起改。 */
         s.push(`其中一般及以上等级火灾${e.nMajor}起` +
           (e.nMajor ? `（${HT.groupDesc(e.majorList, 999, true)}）` : '') +
-          `，轻微火灾${e.nMinor}起` +
-          (e.nMinor && e.minorListOk
-            ? `（${HT.groupDesc(e.minorList, 999, true)}）` : '') + `。`);
+          `，轻微火灾${e.nMinor}起。`);
         s.push(`中心城区共发生成灾火灾${e.nCore}起，与去年同比${y.coreYoyTxt}，` +
           `其中一般及以上等级火灾${e.nCoreMajor}起` +
           (e.nCoreMajor ? `（${HT.groupDesc(e.coreMajorList, 999, true)}）` : '') +

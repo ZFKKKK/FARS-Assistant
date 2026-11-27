@@ -216,7 +216,10 @@
            两个都仍是可选字段（{{f:cur.yoyTruckText|raw}} / {{f:cur.yoyFireText|raw}}），需要就手插。 */
         '与去年同比{{f:cur.yoyAllFireText|raw}}。' +
         '其中一般及以上等级火灾{{f:cur.det.nMajor|num}}起{{f:ph.cur.major|raw}}，' +
-        '轻微火灾{{f:cur.det.nMinor|num}}起{{f:ph.cur.minor|raw}}。' +
+        /* 全市这句只报轻微火灾的**起数**，分布留给下面中心城区那句（2026-11-27 用户裁定）：
+           平台原文里那串区县分布是**中心城区**的（`ph.cur.coreMinor`），挂在全市句尾
+           既与下一句重复，又把中心城区的分布说成全市的。 */
+        '轻微火灾{{f:cur.det.nMinor|num}}起。' +
         '中心城区共发生成灾火灾{{f:cur.det.nCore|num}}起，与去年同比{{f:cur.yoyCoreText|raw}}，' +
         '其中一般及以上等级火灾{{f:cur.det.nCoreMajor|num}}起{{f:ph.cur.coreMajor|raw}}，' +
         '轻微火灾{{f:cur.det.nCoreMinor|num}}起{{f:ph.cur.coreMinor|raw}}。' +
@@ -643,13 +646,15 @@
       '人次，与去年同比{{f:cur.yoyAllFireText|raw}}。');
     t = t.replace(/人次[，,]\s*与去年同比\{\{f:yoy\.truckYoyTxt(?:\|[^}]*)?\}\}/g,
       '人次，与去年同比{{f:cur.yoyAllFireText|raw}}');
-    /* 「轻微火灾8起。」→「轻微火灾8起（渝中、两江、沙坪坝各2起，巴南、南岸各1起）」
-       （1.12.14 用户要求：轻微火灾也要把区县起数列清楚）。
-       老配置里存的模板是改版前那一份，只改默认值够不着它——所以这条迁移无条件跑。
-       只补**整句仍是默认原样**的那一处（`起` 后紧跟句号、且后面还没有这个变量），
-       用户把它改写过就不碰；已经是新写法时正则不再匹配，重复读也不会叠加。 */
-    t = t.replace(/(轻微火灾\{\{f:det\.nMinor(?:\|[^}]*)?\}\}起)(?!\{\{f:ph\.minorDesc)(。)/g,
-      '$1{{f:ph.cur.minor|raw}}$2');
+    /* 轻微火灾的区县分布**不该挂在全市那句后面**（2026-11-27 用户裁定）。
+       平台原文里那串分布是中心城区那句的（`{{f:ph.cur.coreMinor}}`），全市这句
+       只报起数；挂在这里既与下一句重复，又把中心城区的分布当成全市的。
+       老配置里早先被插上去的（1.12.14 那条补丁干的）要摘掉——只改默认值够不着它。
+       尺度照旧：只动**整句仍是默认原样**的那一处（`起` 后紧跟这个变量、再跟句号），
+       用户自己加在别处的分布不碰；摘完再跑不匹配，重复读也不会层层剥。 */
+    t = t.replace(
+      /(轻微火灾\{\{f:(?:cur\.)?det\.nMinor(?:\|[^}]*)?\}\}起)\{\{f:(?:ph\.cur\.minor\|raw|ph\.minorDesc(?:\|[^}]*)?)\}\}(?=。)/g,
+      '$1');
     return t.replace(/\{\{f:([^|}]+)(?:\|([^}]*))?\}\}/g, (m, k, mode) => {
       const a = alias[k];
       if (!a) return m;
