@@ -681,9 +681,15 @@
     const cfg = base.period === period ? base
       : HT.normalizeCfg(Object.assign({}, base, { period }));
     /* 按 id 在归一化后的配置里重新取一次组合：base 可能是旧对象，
-       而 repaint 要用归一化后的那份正文。组合被删了才用传进来的那份。 */
+       而 repaint 要用归一化后的那份正文。组合被删了才用传进来的那份。
+
+       **必须走 combosAll**（1.14.0）：存储里的组合只有 `ids`，正文在库里。
+       直接 `cfg.combos.filter(x => x.id === gid)` 拿到的是 raw，没有 `tpls`，
+       buildSegments 那边的兜底会静默退回出厂模板——现场就是「标题栏切到周、
+       设置里周报只接了两段，面板却出来日的四段」（2026-11-27 用户报的）。 */
     const gid = combo && combo.id;
-    const g = (gid && (cfg.combos || []).filter(x => x.id === gid)[0]) || combo;
+    const all = (gid && HT.combosAll) ? HT.combosAll(cfg) : [];
+    const g = (gid && all.filter(x => x.id === gid)[0]) || combo;
     const W = HT.buildWindows(now, cfg, period);
     /* 段落 = 这一组模板里打开的那几段；模板内容用不到的数据源不会被请求 */
     const segs = HT.buildSegments(cfg, g);

@@ -297,10 +297,20 @@
     return cs.filter(c => c.period === p)[0] || cs[0] || null;
   }
 
-  /** 取这个组合的模板列表。组合认不出来时退回出厂模板，至少不会是空稿。 */
+  /** 取这个组合的模板列表。组合认不出来时退回出厂模板，至少不会是空稿。
+   *
+   *  「组合对象」有两种：解析过的（带 `tpls`）与存储里的 raw（只有 `ids`）。
+   *  raw 那份以前会掉进下面那条兜底，**静默换成出厂模板**——周报接两段却出来
+   *  日的四段，页面上没有任何异常（2026-11-27 用户报的就是这个：标题栏切到周，
+   *  段落与设置里的周组合对不上）。所以这里补一条：有 ids 就现从库里拼。
+   *  兜底只在"真的没有组合信息"时才走。 */
   function tplListOf(cfg, ref) {
     const c = comboRef(cfg, ref);
     if (c && Array.isArray(c.tpls)) return c.tpls;
+    if (c && Array.isArray(c.ids) && HT.comboTpls) {
+      const got = HT.comboTpls(cfg, c);
+      if (Array.isArray(got) && got.length) return got;
+    }
     if (!cfg) return HT.DEFAULT_TEMPLATES || [];
     const week = ref === 'week' || (!ref && cfg.period === 'week');
     return (week ? HT.DEFAULT_WEEK_TEMPLATES : HT.DEFAULT_TEMPLATES) || [];
