@@ -504,13 +504,17 @@
 
   /**
    * 正文里怎么写这个区域。
+   *
+   * 渝北、江北、两江新区**恒并成「两江」**（1.15.0 撤掉了这个开关）：
+   * 系统里是三个区，报出去的稿子里一直是一个。既然从没关过，
+   * 就不该在设置页留一颗"关掉就会写出三个区"的按钮——那种开关只有误触的价值。
+   * 取数、统计、校验都不动，只有输出这一层合并，起数相加。
+   *
    * @param {string} name 平台原值
-   * @param {object} [cfg] cfg.townMerge === false 时原样返回（各写各的）
    */
-  function townOut(name, cfg) {
+  function townOut(name) {
     const s = String(name || '').trim();
     if (!s) return '';
-    if (cfg && cfg.townMerge === false) return s;
     return TOWN_OUT[s] || s;
   }
 

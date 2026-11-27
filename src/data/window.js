@@ -9,9 +9,10 @@
  *   1. 现在过了基准时间没有？（决定提示与按钮可用性）
  *   2. 要查的四个窗口的起止时间是几点？（今年以来 / 当日或本周 / 去年同日 / 去年年初至今）
  *
- * 周期（1.12.0）：day = 当日滚动 24h；week = 本周（周一 0 时至条件时间）。
- * 后者是给周报用的：条件时间在周日 18:00 时，窗口正好是「11月9日0时至11月15日18时」，
- * 与手工周报的写法一致；在周中打开则是「本周至上一结算点」，不编造一个没走完的整周。
+ * 周期（1.14.2）：day = 上一个结算点往前 24h；week / month / quarter / year
+ * 都是「本周期起点 0 时至条件时间」。后四种是给周报 / 月报 / 季报 / 年报用的：
+ * 条件时间在周日 18:00 时，周窗口正好是「11月9日0时至11月15日18时」，
+ * 与手工周报的写法一致；周中打开则是「本周至上一结算点」，不编造一个没走完的整周。
  *
  * 基准时间有两种来源（1.1 起）：
  *   自动 —— 每天 18:00:00。过没过点按当前时刻判，过了算今天、没过算昨天。
@@ -98,6 +99,28 @@
   }
 
   /**
+   * 这一期窗口的**起点**（1.14.2）。
+   *
+   *   day      上一个结算点往前 24 小时（滚动，不按日历切）
+   *   week     本周一 00:00
+   *   month    本月 1 日 00:00
+   *   quarter  本季首月 1 日 00:00（1/4/7/10 月）
+   *   year     本年 1 月 1 日 00:00
+   *
+   * 右端一律是条件时间本身——月报在月中打开写的是「本月 1 日 0 时至今天 18 时」，
+   * 不编造一个还没走完的整月。日周期要减 86400000 再补回 1 秒，所以单独一支。
+   */
+  function periodStartOf(base, end, period) {
+    if (period === 'week') return weekStartOf(base);
+    if (period === 'month') return new Date(base.getFullYear(), base.getMonth(), 1, 0, 0, 0, 0);
+    if (period === 'quarter') {
+      return new Date(base.getFullYear(), Math.floor(base.getMonth() / 3) * 3, 1, 0, 0, 0, 0);
+    }
+    if (period === 'year') return new Date(base.getFullYear(), 0, 1, 0, 0, 0, 0);
+    return new Date(end.getTime() - 86400000 + 1000);   // 起点 = 上一个结算点
+  }
+
+  /**
    * 基准时间状态。
    * @returns {{passed:boolean, anchor:string, anchorText:string, target:Date,
    *            remainMs:number, remainText:string, cycleLabel:string, explicit:boolean}}
@@ -141,13 +164,14 @@
    * 到点后是「今天此时-24h → 今天此时-1秒」）。不再提供"截至此刻"的半截窗口——
    * 当天的数据在截点前不完整，用半截窗口写出来的文字会前后不一致。
    *
-   * 周周期（period='week'）把左端换成**本周一 00:00:00**，右端仍是条件时间：
-   * 周报是「周一 0 时至周日 18 时」那一段，条件时间落在周日 18:00 时正好齐整。
-   * 周中打开时拿到的是「本周至今」，而不是把上周整周当成本周。
+   * 周期（1.14.2）：day = 上一个结算点往前 24h；week / month / quarter / year
+   * 都是「本周期起点 0 时至条件时间」。周报在周日 18:00 打开，
+   * 窗口正好是「11月9日0时至11月15日18时」，与手工周报的写法一致；
+   * 周中打开则是「本周至上一结算点」，不编造一个没走完的整周。月报同理。
    *
    * @param {Date} now
    * @param {object} cfg
-   * @param {'day'|'week'} [period]
+   * @param {'day'|'week'|'month'|'quarter'|'year'} [period]
    */
   /* 去年同期 = 同一个日历时刻往前推一年，闰日按 Date 的自然进位处理。
      2024-02-29 17:59:59 减一年会得到 2023-03-01 17:59:59——看着像"错了一天"，
@@ -160,7 +184,9 @@
   function buildWindows(now, cfg, period) {
     const c = HT.normalizeCfg(cfg);
     const n = now || new Date();
-    const week = period === 'week';
+    /* 认不出就当日报。窗口比"这个月"窄，属于宁可少算不出错的一侧。 */
+    const per = (HT.isPeriod && HT.isPeriod(period)) ? String(period) : 'day';
+    const week = per === 'week';
     const [ah0, am0, as0] = parseAnchor(c.anchor);
     const st = anchorStatus(n, c);
 
@@ -175,9 +201,7 @@
     /* 基准时间的前一秒（18:00:00 → 17:59:59） */
     const end = new Date(base.getTime() - 1000);
 
-    const start = week
-      ? weekStartOf(base)
-      : new Date(end.getTime() - 86400000 + 1000);   // 起点 18:00:00
+    const start = periodStartOf(base, end, per);
     const ytdStart = new Date(end.getFullYear(), 0, 1, 0, 0, 0);
     const lastStart = new Date(start); lastStart.setFullYear(lastStart.getFullYear() - 1);
     const lastEnd = new Date(end); lastEnd.setFullYear(lastEnd.getFullYear() - 1);
@@ -210,54 +234,59 @@
        正文里的「截至…17时30分」必须跟着变，否则稿子和取数是两份说法。 */
     const clock = `${HT.pad(ah)}:${HT.pad(am)}:${HT.pad(as)}`;
 
+    /* 窗口按**族**排（1.15.0）：模板变量写 `win.cur.s` / `win.last.range`，
+       取数表写 `W.cur` / `W.last`。族只有四个，名字就是它们在正文里的说法——
+       cur 本期、ytd 今年以来、last 去年同期、lastYtd 去年以来。
+
+       `cur` 的长度由这一份组合的粒度决定（day/week/month/quarter/year），
+       另外三个都是跟着它推出来的：last 往前推一年，ytd 从 1 月 1 日起，
+       lastYtd 是 ytd 往前推一年。 */
     return {
-      YTD: { s: ytdStart, e: end },
-      DAY: { s: start, e: end },
-      /* 本周窗口。周周期下它与 DAY 是同一个区间（DAY 恒指"这一轮实际取的那一段"），
-         单独留一个名字，是为了让面板、导出、校验不必去猜"这次是哪种周期"：
-         凡是要说"本周"的地方都取它，说"本期"的地方取 DAY。 */
-      WEEK: { s: weekStartOf(base), e: end },
-      LAST: { s: lastStart, e: lastEnd },
-      /* 去年年初 → 去年同期时刻，与 YTD 一一对应（同月同日同时刻往前推一年） */
-      YTDL: { s: lastYtdStart, e: lastEnd },
+      cur: {
+        s: start,
+        e: end,
+        /* 公文里那句「11月11日18时至11月12日18时」。
+           右端写基准时间而不是 17:59:59——公文的「18时至次日18时」本身就是一个
+           左闭右开的 24 小时，写成「至17时59分59秒」反而别扭。基准时间带秒时
+           才把秒写出来。周报写「11月9日0时至11月15日18时」，月报写
+           「11月1日0时至11月27日18时」：起点是日历周期的第一天，写「0时」
+           而不是「0时00分」——公文里这个位置从不补零。日周期是滚动 24 小时，
+           两头都是钟点，所以那一支保留原写法。 */
+        range: per === 'day'
+          ? `${HT.cnDay(start)}${cn}至${HT.cnDay(end)}${cn}`
+          : `${HT.cnDay(start)}0时至${HT.cnDay(base)}${cn}`,
+        rangeDay: `${HT.cnDay(start)}至${HT.cnDay(end)}`,
+        rangeShort: `${HT.pad(start.getMonth() + 1)}/${HT.pad(start.getDate())} ` +
+          `${HT.pad(start.getHours())}:${HT.pad(start.getMinutes())} → ` +
+          `${HT.pad(end.getMonth() + 1)}/${HT.pad(end.getDate())} ` +
+          `${HT.pad(end.getHours())}:${HT.pad(end.getMinutes())}`
+      },
+      last: {
+        s: lastStart,
+        e: lastEnd,
+        range: per === 'day'
+          ? `${HT.cnFullDay(lastStart)}${cn}至${HT.cnFullDay(lastEnd)}${cn}`
+          : `${HT.cnFullDay(lastStart)}0时至${HT.cnFullDay(lastEnd)}${cn}`
+      },
+      ytd: { s: ytdStart, e: end },
+      lastYtd: { s: lastYtdStart, e: lastEnd },
+      /* 基准时刻：它是整套口径的锚，不属于任何一个窗口 */
+      anchor: { text: cn, clock: clock, cnFull: `${ah}时${HT.pad(am)}分${HT.pad(as)}秒` },
       base,
       baseText,
       targetText,
       queryText,
       baseAt: baseAtStr(base),
       explicit: !!parseBaseAt(c.baseAt),
-      anchorText: cn,
-      anchor: clock,
       passed: st.passed,
-      /* 公文里那句「11月11日18时至11月12日18时」。
-         右端写基准时间而不是 17:59:59——公文的「18时至次日18时」本身就是一个
-         左闭右开的 24 小时，写成「至17时59分59秒」反而别扭。
-         基准时间带秒时才把秒写出来。
-         周报写「11月9日0时至11月15日18时」：起点就是周一零点，
-         写「0时」而不是「0时00分」——公文里这个位置从不补零。 */
-      dayRange: week
-        ? `${HT.cnDay(start)}0时至${HT.cnDay(base)}${cn}`
-        : `${HT.cnDay(start)}${cn}至${HT.cnDay(end)}${cn}`,
-      /* 模板里能插的几种时间写法。同一段时间有多种说法，
-         用哪种是文风问题，不该由代码替用户决定，所以全列出来让他挑。 */
-      dayRangeShort: `${HT.pad(start.getMonth() + 1)}/${HT.pad(start.getDate())} ` +
-        `${HT.pad(start.getHours())}:${HT.pad(start.getMinutes())} → ` +
-        `${HT.pad(end.getMonth() + 1)}/${HT.pad(end.getDate())} ` +
-        `${HT.pad(end.getHours())}:${HT.pad(end.getMinutes())}`,
-      dayRangeDay: `${HT.cnDay(start)}至${HT.cnDay(end)}`,
-      lastRange: week
-        ? `${HT.cnFullDay(lastStart)}0时至${HT.cnFullDay(lastEnd)}${cn}`
-        : `${HT.cnFullDay(lastStart)}${cn}至${HT.cnFullDay(lastEnd)}${cn}`,
-      anchorClock: clock,
-      anchorCnFull: `${ah}时${HT.pad(am)}分${HT.pad(as)}秒`,
-      /* 这一轮是哪个周期。模板里的日期标签取 W.DAY.* 就够了——
-         它在周周期下就是本周窗口，不必再记两个名字。 */
-      period: week ? 'week' : 'day'
+      /* 这一轮是哪个粒度。日期标签取 win.cur.* 就够了——它在任何粒度下
+         都是"这一轮实际取的那一段"，不必再记两个名字。 */
+      period: per
     };
   }
 
   Object.assign(HT, {
     anchorStatus, buildWindows, parseAnchor, anchorCn, parseBaseAt, baseAtStr,
-    weekStartOf
+    weekStartOf, periodStartOf
   });
 })(typeof window !== 'undefined' ? window : globalThis);

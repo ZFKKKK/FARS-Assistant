@@ -273,7 +273,7 @@
        「校验提示」。所以 note 一律 ok:true，不参与判定，也不进「仅问题」。 */
     const ck = ckOf(out);
 
-    const y = c.ytd, d = c.day, e = c.det, ty = c.ty;
+    const y = c.ytd, d = c.cur, e = c.cur.det, ty = c.cur.ty;
     const u = HT.fmtUnit;
     const has = v => v !== null && v !== undefined;
 
@@ -285,7 +285,7 @@
          ③ 平台给的百分比 —— 占比原样照抄，它自己的四舍五入不归我们管。
        留下来的每一条都**能在真出问题时变红**，红得有意义。 */
 
-    if (need.ytdA && y.T !== null) {
+    if (need.ytdAlarm && y.T !== null) {
       /* 五类加总 = **同一张表**的总数。
          跨表（汇总 ↔ 接处警报表）那几十起的差是两套账，不在这里报——
          报了只会天天黄。这里判的是「有没有哪一类读错了」：同一个来源里
@@ -354,7 +354,7 @@
       /* 有效条目同比的分母，两个来源：
          表（只覆盖 2025，那一年被补录过，必须用补录前的数）或平台实查（其它年份）。
          取不到就不写数（正文留「同比x」），但要说一句——否则出稿人以为程序算过了。 */
-      if (need.ytdLast || has(y.CLast)) {
+      if (need.lastYtdFire || has(y.CLast)) {
         const okCas = has(y.CLast) && y.CLast > 0;
         /* 来源写出来：出稿人核同比时要知道这个分母是表里的还是系统查的，
            两种口径能差出上千起（2025 年补录前后就有这么大差额）。 */
@@ -367,7 +367,7 @@
       }
     }
 
-    if (need.dayB && has(d.F) && has(d.C)) {
+    if (need.curFire && has(d.F) && has(d.C)) {
       /* 「一类」在两处出现：记录类型表（接处警口径）与条目统计（全部条目）。
          实测两域通常是同一批记录，本该严格相等；不等就并排摆出来——
          正文那个「无损」正是靠这条等式才敢写成减法。 */
@@ -383,7 +383,7 @@
        正文里车辆/人次渲染成「—」，同比退成「无法比较」。这不算错（本来就取不到），
        但必须说出来——两个「—」摆在稿子里，使用者分不清是「当天真没处置」
        还是「接口没给」。只在正文真的写处置时才亮。 */
-    if ((need.dayHf || need.dayA) && c.yoy.curTruck === null) {
+    if ((need.curHead || need.curAlarm) && c.cur.truck === null) {
       const ts = HT.tplsAll(c.cfg).filter(t => t && t.on !== false);
       const wantsForce = ts.some(t => /yoy\.(curTruck|curPerson)|seg:detail/.test(String(t.text || '')));
       if (wantsForce) {
@@ -396,18 +396,18 @@
        两源应当同量级（补录差通常几成以内）。差出倍数只有一个解释——
        汇总那次取成了全记录（全记录是它的 2~3 倍）。这个坑踩过两次，
        光靠"看正文像不像"不够，让它自己报出来。 */
-    if (need.dayHf && c.yoy.curTruck !== null && c.yoy.truckRep !== null && c.yoy.truckRep > 0) {
-      const r = c.yoy.curTruck / c.yoy.truckRep;
+    if (need.curHead && c.cur.truck !== null && c.cur.truckRep !== null && c.cur.truckRep > 0) {
+      const r = c.cur.truck / c.cur.truckRep;
       ck('yoy.cdmatch', '出动两源同量级', r >= 0.5 && r <= 2,
-        `汇总 ${c.yoy.curTruck} 辆次、报表 ${c.yoy.truckRep} 辆次（相差 ${r.toFixed(2)} 倍）`
+        `汇总 ${c.cur.truck} 辆次、报表 ${c.cur.truckRep} 辆次（相差 ${r.toFixed(2)} 倍）`
           + (r < 0.5 || r > 2 ? '，汇总可能按全警情统计' : ''), 'warn');
     }
 
     /* 年度那两句的处置是**字符串**兜底（缺数时是「—」），不是 null——
        所以上面的 curTruck 判据抓不到它，正文写「—」也没有任何提示。
        只在模板真的用到这两个数时才亮。 */
-    if (need.ytdA) {
-      const y0 = c.yoy || {};
+    if (need.ytdAlarm) {
+      const y0 = c.cur || {};
       const ts0 = HT.tplsAll(c.cfg).filter(t => t && t.on !== false);
       const wantsYtdForce = ts0.some(t => /ytd\.(truckTotal|personTotal)/.test(String(t.text || '')));
       if (wantsYtdForce) {
@@ -419,7 +419,7 @@
       }
     }
 
-    if (need.detD && d.C !== null) {
+    if (need.curDetail && d.C !== null) {
       /* 中心城区没配 = 这个概念不存在，正文那句「中心城区共发生有效条目 0 起」
          读起来像「确实一起都没有」，实际上是配置为空。这是错信息，得报出来。 */
       const coreSet = String((c.cfg && c.cfg.coreTowns) || '').trim();
@@ -504,9 +504,8 @@
 
       /* 渝北、江北在正文里并成「两江」，但系统里是分开的三个区域。
          合并只发生在输出层，所以这里核对「并进去的起数一个没漏」。
-         有合并才出现这一条：设置里关掉「并入两江」时，正文本来就按三个名字
-         各写各的，再拿三者之和去比其中一个，那条会天天黄。 */
-      const mergeOn = !(c.cfg && c.cfg.townMerge === false);
+         合并恒开（1.15.0 撤掉了开关）：正文里永远只有一个「两江」，
+         这条校验就永远有意义。 */
       const MERGE_SRC = HT.TOWN_OUT;
       const rawOf = n => {
         const h = (e.townRaw || []).find(x => x.name === n);
@@ -514,12 +513,12 @@
       };
       const mergedNames = Object.keys(MERGE_SRC).filter(n => rawOf(n) > 0);
       const rawSum = mergedNames.reduce((a, n) => a + rawOf(n), 0);
-      if (mergeOn && rawSum > 0) {
+      if (rawSum > 0) {
         const h = (e.townList || []).find(x => x.name === MERGE_SRC[mergedNames[0]]);
         const outN = h ? h.n : 0;
         ck('det.townMerge', '渝北江北并入两江', rawSum === outN,
           `${mergedNames.map(n => `${n} ${rawOf(n)}`).join(' + ')} = ${rawSum}`
-            + `，正文「${HT.shortTown(MERGE_SRC[mergedNames[0]], (c.cfg || {}).shortTown !== false)}」${outN}`,
+            + `，正文「${HT.shortTown(MERGE_SRC[mergedNames[0]], true)}」${outN}`,
           rawSum === outN ? undefined : 'warn');
       }
 
@@ -544,7 +543,7 @@
       }
     }
 
-    if (need.dayB && ty.sum) {
+    if (need.curFire && ty.sum) {
       /* 占比必须是平台给的那一列。自算是降级路径，写出来的数会与页面不一致，
          所以降级这件事本身就要说出来，而不是静默出一个「看着像」的百分比。 */
       ck('ty.src', '类型占比照抄平台', ty.shareSrc === 'platform',
@@ -565,8 +564,8 @@
       }
     }
 
-    if (c.yoy.lastMiss) ck('last.miss', '去年同日明细可用', false,
-      '去年同日明细未取到：' + c.yoy.lastErr, 'warn');
+    if (c.cur.diag.lastMiss) ck('last.miss', '去年同日明细可用', false,
+      '去年同日明细未取到：' + c.cur.diag.lastErr, 'warn');
     if (e.lastTruncated) {
       ck('last.trunc', '去年同日明细未截断', false,
         HT.detailTruncText(e.lastPaged, e.lastPages, e.lastCount), 'warn');

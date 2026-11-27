@@ -451,10 +451,6 @@
         if (el) el.value = cfg[r.cfg];
       });
       paintDirRows();
-      /* 伤亡那组也先给**正在用的**那一套：与模板同一个道理，出周报那几天
-         进来就是本周的四个数，不必先点一下切换。 */
-      planKey = cfg.period === 'week' ? 'week' : 'day';
-      casShow(planKey);
       /* 界面手感：滑杆初值 + 读数 + 长按参数（都由 cfg.ui 推） */
       paintUi();
       /* 库与组合各留一份在内存里：编辑器编的是**库**，组合只存"接哪几段"。
@@ -464,14 +460,15 @@
       combos = (cfg.combos || []).map(c => ({
         id: c.id,
         name: c.name,
-        period: c.period === 'week' ? 'week' : 'day',
+        /* 周期认的是"是不是合法周期"（1.15.0）：月 / 季 / 年同样是窗口，
+           认不出才落到日。 */
+        period: (HT.isPeriod && HT.isPeriod(c.period)) ? String(c.period) : 'day',
         ids: (c.ids || []).slice()
       }));
       /* 打开时先给**当前出稿的那一份**（cfg.pick）：出周报那几天进来就是周报，
-         不必先点一下切换。 */
-      curCid = (cfg.pick && cfg.pick[planKey]) || '';
+         不必先点一下切换。（1.15.0）没有"编哪一叠"了，选的就是这一份组合。 */
+      curCid = (cfg.pick && cfg.pick[cfg.period]) || '';
       if (!comboOf(curCid)) curCid = (comboList()[0] || {}).id || '';
-      paintTpSeg(false);
       if (ed) ed.load(lib);
       renderPlan();
       renderPick();
@@ -761,29 +758,34 @@
     });
 
     /* ── 两层：文字模板库 → 简报组合（1.14.0）──────────────────
-       lib     —— 库，日 / 周共用这一份（编辑器持有它）；
+       lib     —— 库，所有组合共用这一份（编辑器持有它）；
        combos  —— 组合：一个名字 + 一个周期 + 一串模板 **id**；
-       planKey —— 现在看的是哪一叠（与标题栏那颗日 / 周同一个维度）；
        curCid  —— 当前这一份组合。
 
-       组合里存 id 而不是段落，是因为同一段文字要同时接在日报与周报里：
+       （1.15.0）**这一页不再有日 / 周切换**（用户原话：「简报组合里就只需要
+       组合，不需要切换」）：组合本身就是切换项，标题栏那几段就是这几份。
+       一份组合的周期不再是"一叠"的分类，而是它自己的属性——
+       周期在行末那颗小字上改（点了开一个选项浮层），不再过滤列表。
+
+       组合里存 id 而不是段落，是因为同一段文字要同时接在日组合与周组合里：
        存两份拷贝的话，"改一处还得记得去另一处再改一遍"。代价是改一条
        会同时改到所有接了它的组合——这正是集中管理要的效果。
 
        周期在组合上（而不是模板上）：一个组合从头到尾按一种窗口取数。
        周报要报当日，就把当日那几条**接进周组合**——它在周窗口下取数，
-       W.DAY 仍是条件时间那一天，与旧「周方案接日套件」的结果逐段一致。 */
+       W.cur 仍是条件时间那一天，与旧「周方案接日套件」的结果逐段一致。 */
     const planBox = root.querySelector('[data-f="plan"]');
 
-    let planKey = 'day';
     let lib = [];
     let combos = [];
     let curCid = '';
 
     const comboOf = id => combos.filter(c => c.id === id)[0] || null;
-    const comboList = () => combos.filter(c => c.period === planKey);
+    /** 全部组合（顺序就是标题栏那几段的顺序） */
+    const comboList = () => combos;
     const libOf = id => lib.filter(t => t.id === id)[0] || null;
-    const pTxt = p => (p === 'week' ? '周' : '日');
+    /** 周期的那个字：日 / 周 / 月 / 季 / 年 */
+    const pTxt = p => ((HT.periodMeta ? HT.periodMeta(p) : null) || { cn: '日' }).cn;
     /** 这一份组合接的模板（顺序即出稿顺序）。库里已删掉的 id 自动跳过 */
     const pickTpls = c => ((c && c.ids) || []).map(libOf).filter(Boolean);
     /** 接了几段"开着的"：关掉的段不进稿子，所以计数只算开着的那些 */
@@ -801,53 +803,40 @@
       }));
     }
 
-    /* ── 日 / 周的滑块（1.13.0）─────────────────────────────
-       与标题栏那颗**同一个控件**（.ht-per + 强调色滑块），只是这两处作用在
-       "编哪一叠组合"上。以前设置页用的是另一套 .ht-seg（只有底色没有滑块），
-       同一件东西在面板与设置里长两个样——用户点名要统一。
-       结构只建一次（滑块 + 两份字的副本），之后只改 on 与滑块位置：
-       每次重建会把滑块量几何的时机搞乱，入场那一下会闪。 */
-    const PER_WORD = {
-      tpseg: { day: '日', week: '周' },
-      casseg: { day: '每日', week: '每周' }
-    };
-
-    function mountPer(box, words) {
-      if (!box || box.querySelector('.ht-thumb')) return;
-      box.innerHTML = '<i class="ht-thumb" aria-hidden="true">' +
-        '<span class="ht-per-copy">' + words.day + '</span>' +
-        '<span class="ht-per-copy">' + words.week + '</span></i>' +
-        '<button type="button" data-per="day" aria-checked="false">' + words.day + '</button>' +
-        '<button type="button" data-per="week" aria-checked="false">' + words.week + '</button>';
+    /* ── 组合的周期（1.15.0）────────────────────────────────
+       周期是这份组合**自己的属性**：它决定这一份按哪种窗口取数
+       （日 24 小时 / 周一起 / 本月 1 日 / 本季首月 / 本年 1 月 1 日）。
+       所以它挂在组合行末那颗小字上，点了开一个浮层挑——
+       不再是一页顶上那颗"日 / 周切换"（那是"看哪一叠"，用户明确不要了）。
+       挑完立刻重画列表：那颗小字就是唯一的状态显示。 */
+    function openComboPer(anchor) {
+      const cid = anchor.getAttribute('data-cid');
+      const c = comboOf(cid);
+      if (!c) return;
+      openPop(anchor,
+        '<div class="st-pop-g">这一份按哪种窗口取数</div>' +
+        (HT.PERIODS || []).map(p =>
+          '<button class="st-pop-i is-per' + (p.k === c.period ? ' is-on' : '') + '"' +
+          ' type="button" data-act="comboPerSet" data-cid="' + esc(c.id) + '"' +
+          ' data-p="' + esc(p.k) + '">' + esc(p.win) +
+          '<span class="st-pmeta">' + esc(p.of) + '</span></button>').join(''),
+        false);
     }
 
-    function paintPer(box, cur, animate) {
-      if (!box) return;
-      const el = box.querySelector('[data-per="' + cur + '"]');
-      const thumb = box.querySelector('.ht-thumb');
-      box.querySelectorAll('[data-per]').forEach(b => {
-        const on = b === el;
-        b.classList.toggle('on', on);
-        b.setAttribute('aria-checked', on ? 'true' : 'false');
-      });
-      if (el && HT.slideThumb) HT.slideThumb(box, thumb, el, animate);
-      /* 贴好之后才显形（`.ht-thumb` 平时 opacity:0，裁剪窗口还没算时
-         显出来会闪一条满宽蓝底）。判据取 __edges：滑块没量到宽度就不贴，
-         这时也不许显形——只在"确实落到了某一格"时点亮它。 */
-      if (thumb && thumb.__edges) thumb.classList.add('is-placed');
+    /** 改周期：只动这一份。cfg.period 不跟着变——那是"这一期出哪一份"，归标题栏 */
+    function comboPerSet(anchor) {
+      const c = comboOf(anchor.getAttribute('data-cid'));
+      const p = anchor.getAttribute('data-p');
+      if (!c || !(HT.isPeriod && HT.isPeriod(p)) || c.period === p) return;
+      c.period = p;
+      renderPlan();
+      renderPick();
+      msg('「' + c.name + '」改成按' + (HT.periodMeta(p).win || '本期') + '取数，记得保存');
     }
 
-    /** 简报组合页顶上那一颗：与 planKey 同源 */
-    function paintTpSeg(animate) {
-      const box = q('[data-f="tpseg"]');
-      if (!box) return;
-      mountPer(box, PER_WORD.tpseg);
-      paintPer(box, planKey, animate);
-    }
-
-    /** 组合列表：该周期有哪几份，当前编的那份高亮。
+    /** 组合列表：全部组合，当前编的那份高亮。
      *  行是"选哪一份来编"，不是出稿顺序——一次只出一份组合，
-     *  所以没有上下移，也没有"移出 / 加入"。 */
+     *  所以没有上下移，也没有"移出 / 加入"。行末那颗小字是周期。 */
     function renderPlan() {
       if (!planBox) return;
       const list = comboList();
@@ -859,10 +848,14 @@
           '<span class="st-pn">' + (i + 1) + '</span>' +
           '<span class="st-pname">' + esc(c.name) + '</span>' +
           '<span class="st-pmeta">' + segN(c) + ' 段</span>' +
-          '</button></li>';
+          '</button>' +
+          '<button class="st-pb st-pper" type="button" data-act="comboPer"' +
+          ' data-cid="' + esc(c.id) + '"' +
+          ' aria-label="' + esc('按' + pTxt(c.period) + '取数，点击修改') + '">' +
+          esc(pTxt(c.period)) + '</button></li>';
       }).join('');
       planBox.innerHTML =
-        '<div class="st-plan-hd"><span class="st-k">' + pTxt(planKey) + '简报</span>' +
+        '<div class="st-plan-hd"><span class="st-k">全部组合</span>' +
         '<span class="st-pmeta">' + list.length + ' 份 · 共 ' + total + ' 段</span></div>' +
         '<ol class="st-plist">' + rows + '</ol>';
       /* 标题栏那颗「删除」只在还有别的组合时可用：删掉最后一份，
@@ -924,20 +917,6 @@
       renderPick();
     }
 
-    /** 切日 / 周：换一叠组合来看（每份组合自带周期，所以这里换的是"看哪一叠"） */
-    function setPlan(p) {
-      const k = p === 'week' ? 'week' : 'day';
-      if (k === planKey) return;
-      planKey = k;
-      paintTpSeg(true);
-      casShow(k);
-      /* 这一叠里没有刚才看的那份就换第一份——不然上面列表亮着 A、
-         下面的清单还是 B 那几段，两处说的是两件事。 */
-      if (comboList().every(c => c.id !== curCid)) curCid = (comboList()[0] || {}).id || '';
-      renderPlan();
-      renderPick();
-    }
-
     /* ── 组合里那几段：加 / 移出 / 排序（1.14.0）────────────── */
 
     /** 把库里的模板追加到这份组合末尾。加进来的顺序按库里点的那一条，
@@ -993,24 +972,6 @@
     }
 
 
-    /* ── 伤亡两套：每日 / 每周（1.12.0）────────────────────────
-       两套行同时在 DOM 里（由 schema 的 set 标记），这里只切换"看得见哪一套"。
-       为什么不像模板那样存一份内存副本：模板的编辑区只有一块，换内容就得先收回来；
-       输入框是各自一个，切走的那套值就留在自己的框里，保存时一并收走。 */
-    function casShow(k) {
-      bodyBox.dataset.casset = k === 'week' ? 'week' : 'day';
-      paintCasSeg();
-    }
-
-    /** 伤亡那对「每日 / 每周」：与简报组合页那颗是同款滑块，只是字长一点 */
-    function paintCasSeg(animate) {
-      const box = q('[data-f="casseg"]');
-      if (!box) return;
-      mountPer(box, PER_WORD.casseg);
-      paintPer(box, bodyBox.dataset.casset === 'week' ? 'week' : 'day', animate);
-    }
-
-
     /** 界面手感那一组：滑杆初值、读数、分类树的预览、长按参数 */
     function paintUi() {
       HT.SETTINGS.uiRows().forEach(r => {
@@ -1024,7 +985,6 @@
       if (HT.applyNav) HT.applyNav(bodyBox, cfg.ui && cfg.ui.nav);
       if (HT.applyUi) HT.applyUi(bodyBox, cfg.ui);
       wireHold();
-      paintCasSeg();
     }
 
     /* ── 收集并保存 ─────────────────────────────────────── */
@@ -1071,16 +1031,24 @@
       /* 编辑器里那份库先收进内存，再把整份结构交出去：
          库要过 prune / tooLong（它可能刚被改过），组合只带那串 id。 */
       libStash();
+      /* 当前这份就是这一期要出的：同周期可以有多个组合，选哪份来编 = 出哪份。
+         另一个周期的选择原样留着（没碰它，就不该被这次保存改掉）。
+         周期取的是**这份组合自己的**，不是 cfg.period——在这里改了一份组合的
+         周期，pick 就写到它自己的那一档里（1.15.0）。 */
+      const curCombo = comboOf(curCid);
+      const pick = Object.assign({}, cfg.pick,
+        (curCombo && curCid) ? { [curCombo.period]: curCid } : {});
       const c = Object.assign({}, cfg, ov, {
         /* 界面手感：嵌套一层，按 part + key 组装。
            与 cfg.ui 深合并，将来多一个没画出来的 part 也不会被这份覆盖掉。 */
         ui: mergeUi(cfg.ui, uiFromDom()),
-        /* 周期：**不改**。简报组合页顶上那颗日 / 周切的是"我在编哪一叠"，
-           是看一眼、改一句就走的临时态；而 cfg.period 是"这一期出日报还是周报"，
-           归标题栏那颗管（1.13.0）。
-           早先这里写 period: planKey，等于"打开设置改一句周报的措辞，
-           存完标题栏自己跳成周报"——主控在面板上，不该被配置页偷偷改掉。 */
-        period: cfg.period === 'week' ? 'week' : 'day',
+        /* 周期：**不改**。设置页编的是组合本身，而 cfg.period 是"这一期出哪一份"，
+           归标题栏那几段管（1.13.0）。
+           早先这里写的是"编哪一叠"那个键，等于"打开设置改一句周报的措辞，
+           存完标题栏自己跳成周报"——主控在面板上，不该被配置页偷偷改掉。
+           （1.15.0）设置页连"编哪一叠"都没有了，这一条更得钉住：
+           在这里改一份组合的周期只改 combos[].period，不碰 cfg.period。 */
+        period: (HT.isPeriod && HT.isPeriod(cfg.period)) ? String(cfg.period) : 'day',
         /* 文字模板库：一段一段的文字本身，日 / 周共用这一份。
            不截断（见 editor.js 里 flush 的注释）：超长的段落由下面的 tooLong 拦下来，
            让用户自己删，而不是替他剪一刀然后假装保存成功。 */
@@ -1092,9 +1060,8 @@
           period: cb.period,
           ids: (cb.ids || []).slice()
         })),
-        /* 当前这份就是这一期要出的：同周期可以有多个组合，选哪份来编 = 出哪份。
-           另一个周期的选择原样留着（没碰它，就不该被这次保存改掉）。 */
-        pick: Object.assign({}, cfg.pick, curCid ? { [planKey]: curCid } : {})
+        /* 当前这份就是这一期要出的（见上面算好的 pick） */
+        pick: pick
       });
       /* templates / weekTemplates 早已退役（1.13.0）：它们曾经是"与组合里那份
          同一个数组"的派生视图，最容易被误改。删掉，只留 tpls + combos 两处真源。 */
@@ -1198,18 +1165,21 @@
       msg('这一份组合已恢复出厂（只改了接哪几段），记得保存');
     }
 
-    /** 新建一份组合：接库里第一条（周期跟当前这一叠），直接选中它。
+    /** 新建一份组合：接库里第一条（周期跟正在编的这一份），直接选中它。
      *  为什么给一段而不是全空：空组合出的是空稿，比"接错一段"更难查。
-     *  为什么一开始就选中：新建一份却看不见它在哪儿，下一步还得自己去找。 */
+     *  为什么一开始就选中：新建一份却看不见它在哪儿，下一步还得自己去找。
+     *  （1.15.0）周期跟的是"当前这份"而不是"哪一叠"：新建后想改成月报，
+     *  点行末那颗小字改周期即可（openComboPer）。 */
     function comboAdd() {
       if (combos.length >= HT.MAX_COMBOS) { msg('最多 ' + HT.MAX_COMBOS + ' 份组合'); return; }
       libStash();
-      const n = comboList().length + 1;
+      const n = combos.length + 1;
       const first = lib.filter(t => t.on !== false)[0] || lib[0];
+      const cur = comboOf(curCid);
       const c = {
         id: newCid(),
         name: '新组合' + n,
-        period: planKey,
+        period: (cur && cur.period) || 'day',
         ids: first ? [first.id] : []
       };
       combos.push(c);
@@ -1220,13 +1190,13 @@
     }
 
     /** 删掉正在编的这一份：连段落一起消失，没有撤销（按钮是长按 + 警告色）。
-     *  这一叠只剩一份时不动手——删空了归一化会补回出厂那份，
+     *  只剩一份时不动手——删空了归一化会补回出厂那份，
      *  "删掉又冒出来"会让人以为没保存上。 */
     function comboDel() {
       const c = comboOf(curCid);
       if (!c) return;
-      if (comboList().length <= 1) {
-        msg('这是「' + pTxt(planKey) + '」唯一的一份组合，想换内容请新建后再删');
+      if (combos.length <= 1) {
+        msg('这是唯一的一份组合，想换内容请新建后再删');
         return;
       }
       const name = c.name;
@@ -1347,17 +1317,10 @@
       const nsec = e.target.closest ? e.target.closest('[data-navsec]') : null;
       if (nsec) { foldSec(nsec.getAttribute('data-navsec')); return; }
 
-      /* 日 / 周的滑块：简报组合页那颗切"编哪一叠"，伤亡页那颗切"填哪一套"。
-         它们不是 button[data-act]（.ht-per 里的按钮只带 data-per），
-         所以得在 data-act 之前认——否则会落到"点了空白处"那条分支上。 */
-      const per = e.target.closest ? e.target.closest('.ht-per [data-per]') : null;
-      if (per) {
-        const box = per.closest('.ht-per');
-        const to = per.getAttribute('data-per') === 'week' ? 'week' : 'day';
-        if (box.getAttribute('data-f') === 'tpseg') setPlan(to);
-        else if (box.getAttribute('data-f') === 'casseg') { casShow(to); paintCasSeg(true); }
-        return;
-      }
+      /* （1.15.0）设置页里已经没有 .ht-per 了：简报组合页那颗"编哪一叠"的
+         日 / 周滑块撤掉（用户原话「简报组合里就只需要组合，不需要切换」），
+         伤亡页那颗「填哪一套」也早撤了（只剩一套数）。
+         周期改成组合行末那颗小字（data-act="comboPer"），走下面那条分支。 */
 
       /* 同比的方向按钮：点一下在「增加 / 减少」之间翻，后面的「上升 / 下降」跟着变。
          只改界面，存盘走 collect（与旁边的数字一起收）。 */
@@ -1445,14 +1408,18 @@
         return;
       }
 
-      /* ── 简报组合（1.13.0）：切日 / 周、选一份来编、新建 / 改名 / 删除 ──
-         组合是"一份完整的稿子"，所以这里的动作都不碰别的组合。 */
+      /* ── 简报组合（1.13.0）：选一份来编、新建 / 改名 / 删除 / 改周期 ──
+         组合是"一份完整的稿子"，所以这里的动作都不碰别的组合。
+         （1.15.0）没有"切日 / 周"这个动作了：组合本身就是切换项。 */
       if (act === 'comboPick') {
         const id = b.getAttribute('data-cid');
         if (id && id !== curCid) loadCombo(id);
         return;
       }
       if (act === 'comboAdd') { comboAdd(); return; }
+      /* 这一份按哪种窗口取数：行末那颗小字点开选项浮层 */
+      if (act === 'comboPer') { openComboPer(b); return; }
+      if (act === 'comboPerSet') { comboPerSet(b); closePop(); return; }
 
       /* 改名：点一下变输入框，回车 / 失焦提交，Esc 取消。
          不用 prompt：那是浏览器原生小窗，在这套界面里像另一个程序弹出来的。 */

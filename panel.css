@@ -994,6 +994,10 @@
   font: var(--ht-w-med) var(--ht-t1)/1 var(--ht-font);
   white-space: nowrap;
 }
+/* 只有一份组合时整块收起（1.15.0）：一格开关等于"没得选"，留着只占标题栏。
+   `display: grid` 会盖掉 UA 的 `[hidden]`，得显式写回来——
+   与 .st-hold[hidden] 是同一个坑。 */
+.ht-per[hidden] { display: none; }
 
 /* ── 票据小尾巴（挂在标题栏状态字后面）─────────────────────
    只在"票还剩不到五分钟"时出现三个字（`剩 4 分`），平时这个位置是空的，
@@ -3051,6 +3055,17 @@
   cursor: pointer;
 }
 .st-pop-i:hover, .st-pop-i:focus-visible { background: var(--ht-bg-2); outline: none; }
+/* 带副标题的选项（1.15.0）：组合周期那颗小字点开的浮层——
+   左边「本周」，右边那句"从哪天算到哪天"。
+   用 flex 而不是 inline：那句人话长短不一，靠右排才看得出是注脚。 */
+.st-pop-i.is-per {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ht-s2);
+}
+.st-pop-i.is-per .st-pmeta { margin-left: auto; }
+/* 当前选中的那一项：与列表里 is-cur 同一支强调色，一眼看出"现在就是这个" */
+.st-pop-i.is-on { color: var(--ht-ac-d); font-weight: var(--ht-w-bold); }
 
 .st-ms { display: flex; flex-direction: column; gap: var(--ht-s1); min-height: 0; }
 .st-ms-list { max-height: 190px; overflow: auto; display: flex; flex-direction: column; }
@@ -3075,14 +3090,16 @@
 /* 模板列表 */
 .st-tpls { display: flex; flex-direction: column; gap: var(--ht-s2); }
 
-/* 编哪一套（1.12.15）：日 / 周分段。动作在页标题右端（1.12.18），
-   这一行只剩"现在编的是哪一套"这一个控件。 */
-.st-tpbar {
-  display: flex;
-  align-items: center;
-  gap: var(--ht-s2);
-  margin: 0 0 var(--ht-s2);
+/* （1.15.0）「编哪一套」那一行已撤（.st-tpbar）：组合本身就是切换项，
+   这一页只剩"哪些组合"与"这一份接了哪几段"两块。
+   组合的周期是行末那颗小字（.st-pper），点开是选项浮层。 */
+/* 行末那颗周期小字：与段数（.st-pmeta）同一档字号，但它是可点的 */
+.st-pper {
+  margin-right: var(--ht-s2);
+  color: var(--ht-ink-2);
+  font-weight: var(--ht-w-med);
 }
+.st-pper:hover { background: var(--ht-ac-w); color: var(--ht-ac-d); }
 /* ── 片段组与简报方案（1.12.15）─────────────────────────────
    模板组里现在是三条：方案切换行 → 方案里的组（有序）→ 当前组的卡片。
    组的顺序就是出稿顺序，所以列表用序号说话；"当前在编哪一组"用一圈强调色
@@ -3257,6 +3274,26 @@
 .st-tin:hover { background: var(--ht-bg-2); }
 .st-tin:focus { background: var(--ht-bg-0); outline: 2px solid rgb(var(--ht-brand-rgb) / .4); outline-offset: -1px; }
 .st-sum { flex: 0 0 auto; font-size: var(--ht-t1); color: var(--ht-ink-4); white-space: nowrap; }
+/* 段卡片上那行只读的「本段取数窗口：本期 · 今年以来」（1.15.0）。
+   取数窗口挂在**变量**上（同一段里可以有"本期"和"今年以来"两句话），
+   所以卡片上要把这个结论摆出来——不然只有读正文才猜得到这一段取哪几段数。
+   左缘与标题同一列：标题 input 自带 --ht-s2 内边距，这里减掉同样的量。 */
+.st-tpl-w {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ht-s2);
+  padding: 0 var(--ht-s2) var(--ht-s2);
+  /* 一行 16px + 8px 下边距 = 24：卡片上多一行说明，不能把每张卡垫高。
+     所以这里不用 .st-k（那是设置行标签，26px 行高 + 88px 定宽，长在卡片上太厚）。 */
+  font-size: var(--ht-t1);
+  line-height: 16px;
+  color: var(--ht-ink-4);
+}
+.st-wk { flex: 0 0 auto; }
+.st-tpl-w b {
+  font-weight: var(--ht-w-med);
+  color: var(--ht-ink-2);
+}
 .st-ops { flex: 0 0 auto; display: flex; gap: var(--ht-s1); }
 .st-ops button {
   height: 22px;

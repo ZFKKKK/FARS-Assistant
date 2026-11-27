@@ -58,10 +58,10 @@
     const num = HT.num;
 
     /* ══ 今年以来 ══ */
-    const jq01 = D.ytdA && D.ytdA.JQ_01;
-    const jq04 = D.ytdA && D.ytdA.JQ_04;
-    const hz01A = D.ytdA && D.ytdA.HZ_01;
-    const hz01B = D.ytdB && D.ytdB.HZ_01;
+    const jq01 = D.ytdAlarm && D.ytdAlarm.JQ_01;
+    const jq04 = D.ytdAlarm && D.ytdAlarm.JQ_04;
+    const hz01A = D.ytdAlarm && D.ytdAlarm.HZ_01;
+    const hz01B = D.ytdFire && D.ytdFire.HZ_01;
 
     /* 缺哪一段就点名哪一段：原来只说"数据不全"，使用者无法判断是接口没给、
        还是截点设错——而这两件事的处置完全不同（一个改设置，一个报修）。
@@ -69,12 +69,12 @@
     /* 缺哪一段就点名哪一段：原来只说"数据不全"，使用者无法判断是接口没给、
        还是截点设错——而这两件事的处置完全不同（一个改设置，一个报修）。
        句子是纯事实，处置语在 errors.js 的 DATA 卡里，不在这里重复。 */
-    if (need.ytdA && !(jq01 && jq04 && hz01A)) {
+    if (need.ytdAlarm && !(jq01 && jq04 && hz01A)) {
       const miss = [['JQ_01', jq01], ['JQ_04', jq04], ['HZ_01', hz01A]]
         .filter(x => !x[1]).map(x => x[0]);
       throw HT.err('DATA', `今年以来报表缺 ${miss.join('、')}`);
     }
-    if (need.ytdB && !hz01B) {
+    if (need.ytdFire && !hz01B) {
       throw HT.err('DATA', '今年以来成灾火灾报表缺 HZ_01');
     }
 
@@ -85,7 +85,7 @@
        两个数都要留着，checks 的 ytd.head 会把它们并排摆出来，差值不藏。
        取不到汇总就退回报表——句子照样成立，只是口径回到报表那边。 */
     const Trep = jq01 ? num(jq01.values[COL.JQ_01.total]) : null;
-    const H = D.ytdH || null;
+    const H = D.ytdHead || null;
     const hv = (H && H.v) || {};
 
     /* 候选字段名认出来的值，必须能与报表对得上才用。
@@ -111,11 +111,11 @@
          ① 手工月度表（data/cas-last.js）：只覆盖 2025 那一年。那一年被事后补录过，
             补录把全年总数抬高了一截，拿补录后的数比今年，同比会年年偏低；
             使用者当初报出去的是补录前那个数，所以必须用表里的。
-         ② 平台实查（ytdLast 数据源）：表里没有的年份走这条，分母跟着基准时间走，
+         ② 平台实查（lastYtdFire 数据源）：表里没有的年份走这条，分母跟着基准时间走，
             不需要有人每年更新文件。
        两者都没有才是 null——正文退回「同比x」，不拿别的数顶。 */
     const casTbl = HT.lastYearCas ? HT.lastYearCas(W.base) : null;
-    const hzLast = D.ytdLast && D.ytdLast.HZ_01;
+    const hzLast = D.lastYtdFire && D.lastYtdFire.HZ_01;
     const casSys = hzLast ? num(hzLast.values[COL.HZ_01.total]) : null;
     const CLast = casTbl !== null ? casTbl : casSys;
     const casSrc = casTbl !== null ? 'table' : (casSys !== null ? 'platform' : '');
@@ -218,24 +218,24 @@
     }
 
     /* ══ 当日 ══ */
-    const dJq01 = D.dayA && D.dayA.JQ_01;
-    const dHz01A = D.dayA && D.dayA.HZ_01;
-    const dHz01B = D.dayB && D.dayB.HZ_01;
-    const dHz21 = D.dayB && D.dayB.HZ_21;
-    const dCd01 = D.dayA && D.dayA.CD_01;
+    const dJq01 = D.curAlarm && D.curAlarm.JQ_01;
+    const dHz01A = D.curAlarm && D.curAlarm.HZ_01;
+    const dHz01B = D.curFire && D.curFire.HZ_01;
+    const dHz21 = D.curFire && D.curFire.HZ_21;
+    const dCd01 = D.curAlarm && D.curAlarm.CD_01;
 
-    if (need.dayA && !(dHz01A || dJq01)) {
+    if (need.curAlarm && !(dHz01A || dJq01)) {
       throw HT.err('DATA', `当日报表缺 ${[['JQ_01', dJq01], ['HZ_01', dHz01A]]
         .filter(x => !x[1]).map(x => x[0]).join('、')}`);
     }
-    if (need.dayB && !dHz01B) {
+    if (need.curFire && !dHz01B) {
       throw HT.err('DATA', '当日成灾火灾报表缺 HZ_01');
     }
 
     const dT = dJq01 ? num(dJq01.values[COL.JQ_01.total]) : null;
-    const dJq04 = D.dayA && D.dayA.JQ_04;
+    const dJq04 = D.curAlarm && D.curAlarm.JQ_04;
     /* 「全部条目」与「有效」是同一张 HZ_01 的两种过滤：
-         dayA 不带 isNoDamage（全部）、dayB 带 0（只要有效）。
+         curAlarm 不带 isNoDamage（全部）、curFire 带 0（只要有效）。
        于 2026-11-14 在综合查询里把三个页签各查了一遍（同一 2026-11-13 窗口）：
          查记录＋一类  26 起，同比 +4.00%
          查条目（有效）    20 起，同比 −13.04%
@@ -260,11 +260,11 @@
     const dN = (dF !== null && dC !== null) ? dF - dC : null;
 
     /* ══ 本周（1.12.0）══
-       窗口就是 W.DAY。周周期下 window.js 已经把它换成「本周一 0 时至条件时间」，
+       窗口就是 W.cur。周周期下 window.js 已经把它换成「本周一 0 时至条件时间」，
        所以这里**不再发一套请求**：上面那几个 d* 就是本周的数。
        这一段做的是另外三件事：
          1. 把五类拆成周报要的几个量（火灾扑救 / 抢险救援 / 社会救助及其他）；
-         2. 成灾同比换一个**补录前**的分母（见下面 weekLast）；
+         2. 成灾同比换一个**补录前**的分母（见下面 lastReport）；
          3. 带上本周伤亡的平台值（设置页「每周」那套数留空时用它兜底）。
        周报那句与日报那句在模板里是两套，字段名也分开（week.* 与 day.*），
        免得改周报时误动了日报的写法。 */
@@ -297,13 +297,13 @@
        平台 HZ_01 那一列同比是拿补录后的去年数比的，拿它写周报会年年偏低，
        与使用者当初报出去的那个数不一样。所以：
          ① 手工月度表能覆盖那一年（2025 特例）→ 按天折算去年同周那一段；
-         ② 覆盖不到（其余年份）→ 用平台实查的去年同周有效数（weekLast 源）；
+         ② 覆盖不到（其余年份）→ 用平台实查的去年同周有效数（lastReport 源）；
          ③ 两个都没有 → 退回平台那一列同比，并在措辞上保持同一副面孔。
        注意 ① 与 ② 都要 round 成整数：周报里写的是「成灾火灾135起」这种整数，
        分母带小数算出来的百分比与手工核对时对不上。 */
-    const weekLastHz = D.weekLast && D.weekLast.HZ_01;
+    const weekLastHz = D.lastReport && D.lastReport.HZ_01;
     const weekSysC = weekLastHz ? num(weekLastHz.values[COL.HZ_01.total]) : null;
-    const weekTblC = HT.lastYearCasBetween ? HT.lastYearCasBetween(W.LAST.s, W.LAST.e) : null;
+    const weekTblC = HT.lastYearCasBetween ? HT.lastYearCasBetween(W.last.s, W.last.e) : null;
     const wCLast = weekTblC !== null ? weekTblC : weekSysC;
     const wCasSrc = weekTblC !== null ? 'table' : (weekSysC !== null ? 'platform' : '');
     let wYoyC = HT.casYoyWord(dC, wCLast);
@@ -318,8 +318,8 @@
     }
 
     /* ══ 明细 ══ */
-    const detail = D.detD || [];
-    const detailLast = D.detL || [];
+    const detail = D.curDetail || [];
+    const detailLast = D.lastDetail || [];
     const detailCount = detail.length;
     /* 区域分两层，别混：
          townOf  平台原值（渝北区 / 江北区 / 两江新区 三个值）——
@@ -331,7 +331,7 @@
        请求与统计一层不动，合并只发生在最后一步——这样"渝北多少起"随时查得出来，
        而稿子里写的是一个「两江」。 */
     const townOf = x => HT.townOf(x);
-    const townOut = x => HT.townOut(townOf(x), cfg);
+    const townOut = x => HT.townOut(townOf(x));
     const coreNames = String(cfg.coreTowns || '').split(/[、,，\s]+/)
       .filter(Boolean).map(x => HT.shortTown(x, true));
     const isCore = t => coreNames.includes(HT.shortTown(t, true));
@@ -409,7 +409,7 @@
     const detOutWin = detail.filter(x => {
       const t = Number(x && (x.fireDate !== undefined ? x.fireDate : x.fireTime));
       if (!t || !isFinite(t)) return false;        // 取不到时间的不判，不算"窗外"
-      return t < W.DAY.s.getTime() || t > W.DAY.e.getTime();
+      return t < W.cur.s.getTime() || t > W.cur.e.getTime();
     }).length;
 
     /* ══ 条目类型（HZ_21）══
@@ -465,8 +465,8 @@
        平时走的是 hfDay，即页面上勾「一类」时那一行的处置数。
        两个来源的差别只有补录进度（报表按日结、综合查询按当前记录），
        谁在正文里，谁就必须同时决定同比的分子与分母——不能一半一半。 */
-    const hfD = (D.dayHf && D.dayHf.v) || null;
-    const hfL = (D.lastHf && D.lastHf.v) || null;
+    const hfD = (D.curHead && D.curHead.v) || null;
+    const hfL = (D.lastHead && D.lastHead.v) || null;
     const curTeam = (hfD && hfD.team !== undefined) ? hfD.team
       : (dCd01 ? num(dCd01.values[COL.CD_01.fTeam]) : null);
     const curTruck = (hfD && hfD.truck !== undefined) ? hfD.truck
@@ -495,7 +495,7 @@
 
     /* 当日**全市总条目**起数同比（2026-11-16 用户裁定口径）。
        「全市条目情况」里「处置业务车…人次，与去年同比X%」这句，比的是全市总条目，
-       既不是处置、也不是有效。取 dayA（不传 isNoDamage 那一行）的 HZ_01[6]，
+       既不是处置、也不是有效。取 curAlarm（不传 isNoDamage 那一行）的 HZ_01[6]，
        方向同样读 templateContent —— 平台原文就是「共统计条目X起…条目起数下降X%」。
 
        **上面那个 dCyoyTxt 是有效口径，两个数不是一回事**：同一期 11-14 实测，
@@ -559,98 +559,88 @@
     const hTruck = trust(hv.truck, repTruck, 0.25);
     const hPerson = trust(hv.person, repPerson, 0.25);
 
+    /* 本期人数：设置页填了就用填的，空则用平台本期值。一处算好，
+       数字变量（cur.hurt）与成品句（ph.cur.casualty）读的是同一个结论。 */
+    const casC = HT.casNumbers(cfg, { hurt: dHurt, dead: dDead });
+
     return HT.attachPhrases({
-      cfg, W,
-      /* 人数两个数：设置页填了就用设置页的，没填用平台的（1.8.0）。
-         模板里 {{f:cas.hurt}} / {{f:cas.dead}} 取的就是它——
-         想自己写人数那句、又不想去猜"现在是哪个来源"，用这两个标签最省事。 */
-      cas: HT.casNumbers(cfg, { hurt, dead }),
-      dayRange: W.dayRange,
-      anchorText: W.anchorText,
-      /* 模板可插的其它时间写法（见 window.js）：同一段时间有几种文风，
-         由写的人挑，不由代码替他决定 */
-      dayRangeShort: W.dayRangeShort,
-      dayRangeDay: W.dayRangeDay,
-      lastRange: W.lastRange,
-      anchorClock: W.anchorClock,
-      anchorCnFull: W.anchorCnFull,
+      cfg,
+      /* 窗口（1.15.0）：模板变量写 `win.cur.s` / `win.last.range`，
+         取数表写 `W.cur` / `W.last`。族的名字就是它们在正文里的说法。 */
+      win: W,
+
+      /* ── 今年以来 ─────────────────────────────────────────── */
       ytd: {
         T, Trep, Th, F, FH, C, N, Q, S, A, X, O, JT, JF, J1F,
-        /* 去年同期有效累计（同比分母）与它的取数故障：后者只用来在面板上说一句
-           "分母没取到，正文写的是同比x"，不阻断出稿。 */
-        CLast, casErr: lastCasErr || '', casSrc,
-        /* 汇总认得怎么样：给了几个、缺哪几个、命中哪个对象、对象里有哪些字段。
-           keys 只有字段名，没有值——所以它可以进诊断、可以截图。
-           rawT 是汇总**原样**给的总数（没过 0.5% 过滤）：校验要靠它算出"差多少"，
-           否则差得越大越会被过滤掉，红灯反而永远亮不起来。 */
+        units5, uF, uQ, uS, uA, uX, uO, uC, uN,
+        dead, hurt,
+        yoyQ, yoyC, yoyCdir,
+        /* 今年以来处置：汇总里有就用汇总（页面上「共处置车辆 150520 辆次」那一行），
+           没有仍取 JQ_01 的 [23][24]。**这个数以前每次都退回了报表**：闸门是 0.5%，
+           而两源常年差 3%，于是同一句里接处警来自汇总、处置来自报表（2026-11-16
+           实测：正文写 155275，页面写 150520）。现在闸门按指标分档，处置用 5%。 */
+        truck: (hTruck !== null ? hTruck : (repTruck !== null ? repTruck : '—')),
+        person: (hPerson !== null ? hPerson : (repPerson !== null ? repPerson : '—')),
+        team: hv.team !== undefined ? hv.team : null,
+        /* 以下几项只给校验与诊断用，不进正文：
+           汇总认得怎么样（keys 只有字段名，没有值，所以能进诊断、能截图）；
+           rawT 是汇总**原样**给的总数（没过 0.5% 过滤），校验要靠它算差多少。 */
         head: H ? {
           box: H.box || '', keys: H.keys || [], miss: H.miss || [],
           got: Object.keys(hv).length,
           used: headOk, rawT: hv.T === undefined ? null : hv.T
         } : null,
-        units5, uF, uQ, uS, uA, uX, uO, uC, uN,
-        dead, hurt,
-        yoyQ, yoyC, yoyCdir,
-        /* 今年以来处置：汇总里有就用汇总（页面上「共处置车辆 150520 辆次」那一行），
-           没有仍取 JQ_01 的 [23][24]。
-           **这个数以前每次都退回了报表**：闸门是 0.5%，而两源常年差 3%，
-           于是同一句里接处警来自汇总、处置来自报表（2026-11-16 实测：
-           正文写 155275，页面写 150520）。现在闸门按指标分档，处置用 5%。 */
-        truckTotal: (hTruck !== null ? hTruck : (repTruck !== null ? repTruck : '—')),
-        personTotal: (hPerson !== null ? hPerson : (repPerson !== null ? repPerson : '—')),
-        teamTotal: hv.team !== undefined ? hv.team : null,
-        /* 处置的两源原值，只给校验并排显示用（正文只用上面的结论） */
+        casErr: lastCasErr || '', casSrc,
         truckHead: hv.truck !== undefined ? hv.truck : null,
         truckRep: repTruck,
-        personHead: hv.person !== undefined ? hv.person : null,
+        personHead: hv.person !== undefined ? hv.person : null
       },
-      /* 当日四个数，外加取数的来路：
-           Fstat / Jf 只给 checks 用，不进正文。
-           两者相等是「无损 = 火扑 − 有效」成立的前提，不等时 day.fire 会说清。 */
-      day: {
-        T: dT, F: dF, C: dC, N: dN,
-        Fstat: dFh, Jf: dJf
-      },
-      /* 本周：日报与周报取同一批数，但字段名分开（见上面「本周」那一段）。
-         period 也带在这里——phrases.js 要按周期决定某些措辞时不用再去翻配置。 */
-      week: {
-        period: W.period,
+
+      /* ── 本期 ─────────────────────────────────────────────── */
+      cur: {
         T: dT, F: dF, C: dC, N: dN, Q: dQ, O: dO,
         uF: wuF, uQ: wuQ, uO: wuO, uC: wuC, uN: wuN,
         yoyQ: wYoyQ, yoyC: wYoyC,
-        /* 本周伤亡的平台值。设置页「每周」那一套（weekCasHurt / weekCasDead）
-           填了就按填的写，这里只做兜底；每日那两格是年内累计，不进这一段。 */
-        hurt: dHurt, dead: dDead,
-        /* 成灾同比的分母与它的来路，只给校验与诊断看 */
-        CLast: wCLast, casSrc: wCasSrc
+        hurt: casC.hurt, dead: casC.dead,
+        /* 平台原值：手填数字与它并排放在设置页里，看得见差在哪 */
+        hurtRaw: dHurt, deadRaw: dDead,
+        period: W.period,
+        /* Fstat / Jf 只给 checks 用：两者相等是「无损 = 火扑 − 有效」成立的前提。
+           CLast 是成灾同比的分母，casSrc 记它从哪来。 */
+        Fstat: dFh, Jf: dJf, CLast: wCLast, casSrc: wCasSrc,
+        det: {
+          list: detail, count: detailCount,
+          /* townList 是**正文写法**（渝北/江北已并成两江）；townRaw 是平台原值，
+             三个区域各多少起。校验拿后者核对合并没算错，人问起也答得上。 */
+          townList, townRaw, townSum, coreTownList,
+          majorList, nMajor, nMinor, minorList, minorListOk,
+          /* 数出来的轻微只给校验对照（正文用的是减出来的那个），
+             两者的差 = 这一版转给轻微条目的残差。 */
+          nMinorCount,
+          nCore, nCoreMajor, nCoreMinor, nCoreMinorCount, coreMajorList, coreMinorList,
+          causeList, causeSum, caused, severityBlank, detOutWin, pendingMajor,
+          truncated: !!detail.__truncated,
+          paged: detail.__paged || '',
+          pages: detail.__pages || 0,
+          lastTruncated: !!detailLast.__truncated,
+          lastPaged: detailLast.__paged || '',
+          lastPages: detailLast.__pages || 0,
+          lastCount: detailLast.length
+        },
+        ty: { defs: HT.TYPE_DEFS, nums: typeNums, sum: typeSum, units: typeUnits, dwelling,
+          dwellingUnits, shareSrc: shareOk ? 'platform' : 'calc' },
+        truck: curTruck, person: curPerson, team: curTeam, truckRep,
+        yoyTruck: truckYoy, yoyTruckText: truckYoyTxt,
+        yoyFireText: dCyoyTxt, yoyFireDir: dYoyCdir,
+        yoyAllFire: dYoyAll, yoyAllFireDir: dYoyAllDir, yoyAllFireText: dCyoyAllTxt,
+        yoyCore: coreYoy, yoyCoreText: coreYoyTxt,
+        /* 去年同日明细取不到时，只在校验栏说一句，不阻断出稿 */
+        diag: { lastMiss, lastErr: lastErr || '' }
       },
-      det: {
-        list: detail, count: detailCount,
-        /* townList 是**正文写法**（渝北/江北已并成两江）；townRaw 是平台原值，
-           三个区域各多少起。校验拿后者核对合并没算错，人问起也答得上。 */
-        townList, townRaw, townSum, coreTownList,
-        majorList, nMajor, nMinor, minorList, minorListOk,
-        /* 数出来的轻微只给校验对照（正文用的是减出来的那个），
-           两者的差 = 这一版转给轻微条目的残差。 */
-        nMinorCount,
-        nCore, nCoreMajor, nCoreMinor, nCoreMinorCount, coreMajorList, coreMinorList,
-        causeList, causeSum, caused, severityBlank, detOutWin, pendingMajor,
-        truncated: !!detail.__truncated,
-        paged: detail.__paged || '',
-        pages: detail.__pages || 0,
-        lastTruncated: !!detailLast.__truncated,
-        lastPaged: detailLast.__paged || '',
-        lastPages: detailLast.__pages || 0,
-        lastCount: detailLast.length
-      },
-      ty: { defs: HT.TYPE_DEFS, nums: typeNums, sum: typeSum, units: typeUnits, dwelling,
-        dwellingUnits, shareSrc: shareOk ? 'platform' : 'calc' },
-      yoy: {
-        curTeam, curTruck, curPerson, lastTruck, truckRep, truckYoy, truckYoyTxt,
-        dCyoyTxt, dCyoyDir: dYoyCdir,
-        dCyoyAll: dYoyAll, dCyoyAllDir: dYoyAllDir, dCyoyAllTxt,
-        coreYoy, coreYoyTxt, lCoreN, lastMiss, lastErr: lastErr || ''
-      }
+
+      /* ── 去年同期 / 去年以来 ─────────────────────────────── */
+      last: { truck: lastTruck, nCore: lCoreN },
+      lastYtd: { C: CLast }
     });
   }
 
@@ -675,7 +665,9 @@
     const now = o.now || new Date();
     /* 周期跟着**组合**走：每个组合从头到尾按一种窗口取数，
        改成"段落各带周期"会让同一份稿子里出现两种口径的日期说法。 */
-    const period = combo && combo.period === 'week' ? 'week' : 'day';
+    /* 周期跟着**组合**走：每份组合自带粒度（日 / 周 / 月 / 季 / 年），
+       改成"段落各带周期"会让同一份稿子里出现两种口径的日期说法。 */
+    const period = (combo && HT.isPeriod(combo.period)) ? combo.period : 'day';
     /* period 必须写回 cfg：字段按它算窗口，校验措辞也读它。
        少写这一句的表现是「点了每周，出来的还是日报那四段」。 */
     const cfg = base.period === period ? base
@@ -703,26 +695,26 @@
     /* want 只声明该源最核心的段：required 缺了整份不出，optional 缺了记一条给人看。
        以前这里是"取回来直接用"，平台改版后被 num() 兜成 0，生成一份数字全错的文稿。 */
     /* 下面的数据源名一律写「本期 / 去年同期」：日周期下它们是当日与去年同日，
-       周周期下是本周与去年同周——同一个源、同一个窗口变量（W.DAY / W.LAST），
+       周周期下是本周与去年同周——同一个源、同一个窗口变量（W.cur / W.last），
        只是这一段有七天。写死「当日」会让周报的进度条和红框读起来像取错了范围。 */
     const SOURCE = {
-      ytdA: {
+      ytdAlarm: {
         label: '今年以来 · 火灾扑救',
         want: { required: ['JQ_01', 'JQ_04', 'HZ_01'] },
         /* types 只拉用得到的块（1 记录 / 2 处置 / 3 条目）。全拉是 60 段，
            而这份只要 JQ + HZ 共 51 段。块给少了 want.required 会明确报"缺少段落"，
            不会静默出错误稿——所以这层是按段收紧的，不是按省流量收紧。 */
         types: '1,3',
-        run: src => HT.fetchReport(W.YTD, null, src.label, src.types, src.codes)
+        run: src => HT.fetchReport(W.ytd, null, src.label, src.types, src.codes)
       },
-      ytdB: {
+      ytdFire: {
         label: '今年以来 · 成灾火灾',
         want: { required: ['HZ_01'] },
         /* 只要一个有效数，拉条目那块就够：60 段 → 21 段 */
         types: '3',
-        run: src => HT.fetchReport(W.YTD, 0, src.label, src.types, src.codes)
+        run: src => HT.fetchReport(W.ytd, 0, src.label, src.types, src.codes)
       },
-      dayA: {
+      curAlarm: {
         label: '本期 · 接处警',
         want: { required: ['JQ_01', 'JQ_04', 'HZ_01'], optional: ['CD_01'] },
         /* JQ_04 必须在 want 里：正文的「当日一类」优先取它（dJf），HZ_01 只是兜底。
@@ -730,14 +722,14 @@
            四段散在三块（JQ_01+JQ_04 / CD_01 / HZ_01），块这一层收不动；
            真正的收紧靠 paragraphName 只点这四段：60 段 → 4 段。 */
         types: '1,2,3',
-        run: src => HT.fetchReport(W.DAY, null, src.label, src.types, src.codes)
+        run: src => HT.fetchReport(W.cur, null, src.label, src.types, src.codes)
       },
-      dayB: {
+      curFire: {
         label: '本期 · 火灾统计',
         want: { required: ['HZ_01'], optional: ['HZ_21'] },
         /* 有效数 + 条目类型构成，两块都在条目那个块里：60 段 → 21 段 */
         types: '3',
-        run: src => HT.fetchReport(W.DAY, 0, src.label, src.types, src.codes)
+        run: src => HT.fetchReport(W.cur, 0, src.label, src.types, src.codes)
       },
       /* 当日 / 去年同日的处置：取综合查询那一行（一类口径）。
          为什么不再取报表 `CD_01`：它是任务单口径、按日结汇总，与综合查询是两套账
@@ -746,42 +738,42 @@
          这句讲的是条目，所以取「其中一类」那一类，**不是全记录**
          （全记录处置是它的 2~3 倍，配不上句首的「有效条目 N 起」）。
          `CD_01` 降为兜底：汇总取不到时正文退回报表，不阻断出稿。 */
-      dayHf: {
+      curHead: {
         label: '本期 · 综合查询·火灾扑救出动',
         head: true, fireOnly: true,
-        run: src => HT.fetchHead(W.DAY, src.label, { fireOnly: true })
+        run: src => HT.fetchHead(W.cur, src.label, { fireOnly: true })
       },
       /* 同比的基期：同一个接口、同一个口径，只换窗口。
          以前基期取报表 `CD_01` 的去年同日车次——那一半是任务单口径，
          于是"同比"本身跨了两个口径。现在两端同源。 */
-      lastHf: {
+      lastHead: {
         label: '去年同期 · 综合查询·火灾扑救出动',
         head: true, fireOnly: true,
-        run: src => HT.fetchHead(W.LAST, src.label, { fireOnly: true })
+        run: src => HT.fetchHead(W.last, src.label, { fireOnly: true })
       },
       /* 去年年初至今的有效数：只给「有效条目同比」当分母。
          取的是平台上的实数，不再维护一张手工月度表——2025 年那个"补录前/补录后"
          的差是补录造成的特例，不为它给每年都建一份账。取不到就退回「同比x」。 */
-      ytdLast: {
+      lastYtdFire: {
         label: '去年同期 · 成灾火灾',
         want: { required: ['HZ_01'] },
         types: '3',
-        run: src => HT.fetchReport(W.YTDL, 0, src.label, src.types, src.codes)
+        run: src => HT.fetchReport(W.lastYtd, 0, src.label, src.types, src.codes)
       },
       /* 综合查询的汇总行（五类 + 处置 + 总数）。它是正文里「共接处警 X 起」
          「其中一类 Y 起」这些数的取值来源——页面上那一行就是这个数。
          一次请求，limit=1，只读汇总不取行。 */
-      ytdH: { label: '今年以来 · 综合查询汇总', head: true, run: src => HT.fetchHead(W.YTD, src.label) },
-      detD: { label: '本期 · 成灾明细', detail: true, run: src => HT.fetchDetail(W.DAY, src.label) },
-      detL: { label: '去年同期 · 成灾明细', detail: true, run: src => HT.fetchDetail(W.LAST, src.label) },
+      ytdHead: { label: '今年以来 · 综合查询汇总', head: true, run: src => HT.fetchHead(W.ytd, src.label) },
+      curDetail: { label: '本期 · 成灾明细', detail: true, run: src => HT.fetchDetail(W.cur, src.label) },
+      lastDetail: { label: '去年同期 · 成灾明细', detail: true, run: src => HT.fetchDetail(W.last, src.label) },
       /* 去年同周的成灾有效数 —— 只给「本周成灾同比」当分母（补录前那件事
          在 buildContext 里判：表能覆盖就用表，覆盖不到才用这里实查的数）。
          模板里没有那句同比时这个请求根本不发，与其他源一样按需。 */
-      weekLast: {
+      lastReport: {
         label: '去年同期 · 成灾火灾',
         want: { required: ['HZ_01'] },
         types: '3',
-        run: src => HT.fetchReport(W.LAST, 0, src.label, src.types, src.codes)
+        run: src => HT.fetchReport(W.last, 0, src.label, src.types, src.codes)
       }
     };
     /* 每源要哪几段 = want 里点名的那些（required + optional），不另写一份清单。
@@ -795,25 +787,25 @@
     });
     /* 「今年以来」的数一取，正文那句「共接处警 X 起」就要用综合查询口径，
        否则同一份稿子里出现两个总数。所以这两个需求绑在一起。 */
-    if (need.ytdA) need.ytdH = true;
+    if (need.ytdAlarm) need.ytdHead = true;
     /* 「有效同比」的分母（去年年初至今的有效数）**不跟着有效数一起取**：
        它是一个独立请求，而模板里没写那句话时，这个数一次都用不上。
-       需要它的地方在字段层声明（ph.yoyCSen → ytdLast，「每日记录数据」的 needs 里也有），
+       需要它的地方在字段层声明（ph.yoyCSen → lastYtdFire，「每日记录数据」的 needs 里也有），
        由 needs 汇总出来，跟别的源一样按需。
        更进一步：**如果手工月度表已经能给出这一年的数（2025 特例），就不发这个请求**——
        表里的补录前数才是该用的那个，查回来也用不上。 */
     /* 表能覆盖就不查系统：省一个请求，也避免"两套数并存时用错那个"。 */
-    if (need.ytdLast && HT.lastYearCas && HT.lastYearCas(W.base) !== null) {
-      delete need.ytdLast;
+    if (need.lastYtdFire && HT.lastYearCas && HT.lastYearCas(W.base) !== null) {
+      delete need.lastYtdFire;
     }
     /* 周报的成灾同比同理：去年那一年的月度表能按天折算出「去年同周」，
        就不必再去平台上把同一段查回来——查回来的还是补录后的数，用不上。 */
-    if (need.weekLast && HT.lastYearCasBetween
-      && HT.lastYearCasBetween(W.LAST.s, W.LAST.e) !== null) {
-      delete need.weekLast;
+    if (need.lastReport && HT.lastYearCasBetween
+      && HT.lastYearCasBetween(W.last.s, W.last.e) !== null) {
+      delete need.lastReport;
     }
     const plan = Object.keys(SOURCE).filter(k => need[k]);
-    /* 曾经试过"兜底报表改成按需补发"（汇总认得出就不发 ytdA），结论是不成立，已回退：
+    /* 曾经试过"兜底报表改成按需补发"（汇总认得出就不发 ytdAlarm），结论是不成立，已回退：
        正文的记录数与处置之所以敢写，靠的就是**汇总与报表两套账互相印证**——
        起数 0.5%、处置 25% 两道闸门都是"拿报表值卡汇总值"。报表不发，闸门就没有对照，
        trust() 会直接放行汇总，字段认错也没人拦。离线用例当场撞出这个问题
@@ -885,26 +877,26 @@
          否则"去年数据缺失"会被当成正常降级，掩盖了接口改版 */
       /* 汇总只是"让正文与页面对得上"，取不到就退回报表数，
          不能让一次取数把整份稿子拦下。 */
-      if (k === 'ytdH') {
+      if (k === 'ytdHead') {
         D[k] = null;
         notices.push('综合查询汇总取不到，正文警情数退回报表口径');
-      } else if (k === 'dayHf' || k === 'lastHf') {
+      } else if (k === 'curHead' || k === 'lastHead') {
         /* 处置只是"让数与页面那一行对得上"，取不到退回报表兜底 / 缺省措辞，
            不能让一次汇总失败把整份稿子拦下。 */
         D[k] = null;
-        notices.push(k === 'dayHf'
+        notices.push(k === 'curHead'
           ? '本期出动汇总取不到，退回报表口径'
           : '去年同期出动汇总取不到，同比按缺失处理');
-      } else if (k === 'ytdLast') {
+      } else if (k === 'lastYtdFire') {
         /* 同比的分母：取不到只让正文退回「同比x」，拖住整份稿子没有道理 */
         D[k] = null;
         lastCasErr = HT.errFact(e);
-      } else if (k === 'weekLast') {
+      } else if (k === 'lastReport') {
         /* 去年同周的成灾数：取不到时 buildContext 会退回平台那一列同比，
            所以这里只在 notices 里留一句，不拦稿子、也不改口径。 */
         D[k] = null;
         notices.push('去年同周成灾数取不到，本周成灾同比退回平台口径');
-      } else if (k === 'detL') {
+      } else if (k === 'lastDetail') {
         /* 只在 notices 里露头，读着要像一句话：带数据源前缀、不带短码。
            短码是给维护人员的，红框里出现才有意义。 */
         lastErr = HT.errFact(e);
@@ -1012,7 +1004,7 @@
        返回 Promise 而不在这里 await：调用方（panel）拿到就撒手，
        回来再往校验栏补一行。失败只记遥测，绝不影响已经出好的稿子。 */
     const crossOf = () => {
-      const e0 = W.DAY.e;
+      const e0 = W.cur.e;
       const day = new Date(e0.getFullYear(), e0.getMonth(), e0.getDate() - 1);
       const win = {
         s: new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, 0, 0),
@@ -1058,13 +1050,13 @@
         /* 这一轮是哪种周期。面板换按钮、导出取窗口、meta 那两行提示都读它，
            不再各自去猜。 */
         period,
-        day: [HT.fmtTime(W.DAY.s), HT.fmtTime(W.DAY.e)],
+        day: [HT.fmtTime(W.cur.s), HT.fmtTime(W.cur.e)],
         /* 本周（周周期下与 day 相同）。导出与面板都用 day，留着这个只为
            「想明确说本周」的地方不必再判周期。 */
-        week: [HT.fmtTime(W.WEEK.s), HT.fmtTime(W.WEEK.e)],
-        ytd: [HT.fmtTime(W.YTD.s), HT.fmtTime(W.YTD.e)],
-        ytdLast: [HT.fmtTime(W.YTDL.s), HT.fmtTime(W.YTDL.e)],
-        last: [HT.fmtTime(W.LAST.s), HT.fmtTime(W.LAST.e)]
+        week: [HT.fmtTime(W.cur.s), HT.fmtTime(W.cur.e)],
+        ytd: [HT.fmtTime(W.ytd.s), HT.fmtTime(W.ytd.e)],
+        lastYtdFire: [HT.fmtTime(W.lastYtd.s), HT.fmtTime(W.lastYtd.e)],
+        last: [HT.fmtTime(W.last.s), HT.fmtTime(W.last.e)]
       },
       meta: {
         requests: HT.requestCount() - reqStart,
@@ -1092,13 +1084,13 @@
         obs: checks.filter(x => !x.ok).map(x => ({
           code: 'CHK-FAIL', mod: 'checks', fact: x.key + ':' + (x.level || 'bad')
         })),
-        facts: Object.assign({}, c.ytd, c.day, {
+        facts: Object.assign({}, c.ytd, c.cur, {
           note: '未展开',
-          detailCount: c.det.count, townSum: c.det.townSum, typeSum: c.ty.sum,
-          nMajor: c.det.nMajor, nMinor: c.det.nMinor,
-          nCore: c.det.nCore, nCoreMajor: c.det.nCoreMajor, nCoreMinor: c.det.nCoreMinor,
-          causeSum: c.det.causeSum, caused: c.det.caused,
-          curTruck: c.yoy.curTruck, curPerson: c.yoy.curPerson, lCoreN: c.yoy.lCoreN
+          detailCount: c.cur.det.count, townSum: c.cur.det.townSum, typeSum: c.cur.ty.sum,
+          nMajor: c.cur.det.nMajor, nMinor: c.cur.det.nMinor,
+          nCore: c.cur.det.nCore, nCoreMajor: c.cur.det.nCoreMajor, nCoreMinor: c.cur.det.nCoreMinor,
+          causeSum: c.cur.det.causeSum, caused: c.cur.det.caused,
+          curTruck: c.cur.truck, curPerson: c.cur.person, lCoreN: c.last.nCore
         })
       }
     };
@@ -1120,7 +1112,8 @@
   async function run(opts) {
     const o = opts || {};
     const base0 = HT.normalizeCfg(o.cfg);
-    const period = (o.period || base0.period) === 'week' ? 'week' : 'day';
+    const period = HT.isPeriod(o.period) ? o.period
+      : (HT.isPeriod(base0.period) ? base0.period : 'day');
     const cfg = period === base0.period ? base0
       : HT.normalizeCfg(Object.assign({}, base0, { period }));
     /* 一次出稿只有一个组合（1.13.0）：组合自带周期，所以没有"两套窗口"

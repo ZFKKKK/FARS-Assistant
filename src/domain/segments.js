@@ -133,9 +133,9 @@
     brief: {
       label: '每日警情数据',
       desc: '累计接处警、五类占比、伤亡人数 + 当日处置与中心城区（两段）',
-      needs: ['ytdA', 'ytdB', 'ytdLast', 'dayA', 'dayB', 'detD'],   // ytdLast 只给句尾那句有效同比当分母
+      needs: ['ytdAlarm', 'ytdFire', 'lastYtdFire', 'curAlarm', 'curFire', 'curDetail'],   // lastYtdFire 只给句尾那句有效同比当分母
       render(c) {
-        const y = c.ytd, d = c.day, e = c.det;
+        const y = c.ytd, d = c.cur, e = c.cur.det;
 
         /* 人数结句：与 phrases.js 的 casSentence 同一套规矩——数字取设置页那两格、
            空则用平台的，措辞四种组合严格判等。两处渲染必须同源，
@@ -145,15 +145,15 @@
         /* 人数同比整句：同样与 phrases.js 同源，方向来自设置页那个按钮。 */
 
         const p1 =
-          `警情信息：截至${HT.cnDay(c.W.DAY.e)}${c.anchorText}，${c.cfg.unitName || UNIT_NAME}共接处警${y.T}起` +
+          `警情信息：截至${HT.cnDay(c.win.cur.e)}${c.win.anchor.text}，${c.cfg.unitName || UNIT_NAME}共接处警${y.T}起` +
           `（其中火灾扑救${y.F}起，占比${HT.fmtUnit(y.uF)}%，其中成灾火灾${y.C}起，占比${HT.fmtUnit(y.uC)}%，` +
           `无损火警${y.N}起，占比${HT.fmtUnit(y.uN)}%；抢险救援${y.Q}起，占比${HT.fmtUnit(y.uQ)}%，` +
           `社会救助及其他${y.O}起，占比${HT.fmtUnit(y.uO)}%），${casualty}` +
-          `同比${c.W.DAY.s.getFullYear() - 1}年，警情起数${y.yoyQ}，` +
-          `成灾火灾${c.ph.yoyCSen}${HT.casYoySentence(c.cfg)}。`;
+          `同比${c.win.cur.s.getFullYear() - 1}年，警情起数${y.yoyQ}，` +
+          `成灾火灾${c.ph.yoy.fire}${HT.casYoySentence(c.cfg)}。`;
 
         const core = e.nCore
-          ? `（${HT.groupDesc(e.coreTownList, 5, c.cfg.shortTown !== false)}）` : '';
+          ? `（${HT.groupDesc(e.coreTownList, 5, true)}）` : '';
         const p2 =
           `${c.dayRange}，队伍共处置警情${d.T}起` +
           `（火灾扑救${d.F}起，其中成灾火灾${d.C}起，无损火灾${d.N}起）。` +
@@ -166,9 +166,9 @@
     day: {
       label: '每日一句',
       desc: '当日成灾火灾起数、区县分布、起火原因',
-      needs: ['dayB', 'detD'],
+      needs: ['curFire', 'curDetail'],
       render(c) {
-        const d = c.day, e = c.det;
+        const d = c.cur, e = c.cur.det;
         /* 与 phrases.js 的 causePart 逐字一致：只列 `cfg.causePick` 勾选的类别，
            未勾选与未填的一起归句尾「其余正在调查中」。两处曾经一处列全、一处只取前
            两项，同一个「每日一句」在两套渲染下写出两句话——这类分叉最难发现，
@@ -180,7 +180,7 @@
         const pend = rest > 0 ? c.cfg.pendingTpl.replace('{n}', rest) : '';
 
         return `${c.dayRange}，全市共发生成灾火灾${d.C}起` +
-          (e.count ? `，${HT.groupDesc(e.townList, 5, c.cfg.shortTown !== false)}` : '') +
+          (e.count ? `，${HT.groupDesc(e.townList, 5, true)}` : '') +
           (causeTop
             ? `，${c.cfg.causeLead}${causeTop}` + (pend ? `，${pend}` : '')
             : `，${String(c.cfg.causeLead).replace(/[：:]\s*$/, '')}正在调查中`) +
@@ -191,9 +191,9 @@
     detail: {
       label: '全市火灾情况',
       desc: '火灾类型占比、出动与同比、等级拆分、中心城区、敏感单位',
-      needs: ['dayA', 'dayB', 'detD', 'detL', 'dayHf', 'lastHf'],
+      needs: ['curAlarm', 'curFire', 'curDetail', 'lastDetail', 'curHead', 'lastHead'],
       render(c) {
-        const d = c.day, e = c.det, ty = c.ty, y = c.yoy;
+        const d = c.cur, e = c.cur.det, ty = c.cur.ty, y = c.cur;
 
         /* 类型占比：只列非零项；建构筑物带"其中居住场所" */
         let typeSen = '';
@@ -214,11 +214,11 @@
         }
 
         /* 正文日期必须与默认模板逐字相同，否则同一份稿子走两条路径会出两种日期。
-           模板那边是 `{{f:W.DAY.e|cnFullDay}}` →「2026年11月12日」，这里就得同步。
+           模板那边是 `{{f:W.cur.e|cnFullDay}}` →「2026年11月12日」，这里就得同步。
            以前这里是 cnDay（「11月12日」）：2026-11-16 用户要求开头带年份时只改了模板，
            这条老标签路径漏了——`模板等价性比对` 的基线比对把它照了出来。 */
         /* 取结算日（DAY.e），不是窗口起点（DAY.s） */
-        const lead = HT.cnFullDay(c.W.DAY.e);
+        const lead = HT.cnFullDay(c.win.cur.e);
         const head = lead ? `${lead}，` : '';
 
         const s = [];
@@ -231,15 +231,15 @@
            以前这里是处置同比（车次 ÷ 去年同日车次），统计报告里没有这个数。 */
         s.push(`。出动消防车${nz(y.curTruck)}辆次、消防指战员${nz(y.curPerson)}人次，与去年同比${y.dCyoyAllTxt}。`);
         s.push(`其中一般及以上等级火灾${e.nMajor}起` +
-          (e.nMajor ? `（${HT.groupDesc(e.majorList, 999, c.cfg.shortTown !== false)}）` : '') +
+          (e.nMajor ? `（${HT.groupDesc(e.majorList, 999, true)}）` : '') +
           `，轻微火灾${e.nMinor}起` +
           (e.nMinor && e.minorListOk
-            ? `（${HT.groupDesc(e.minorList, 999, c.cfg.shortTown !== false)}）` : '') + `。`);
+            ? `（${HT.groupDesc(e.minorList, 999, true)}）` : '') + `。`);
         s.push(`中心城区共发生成灾火灾${e.nCore}起，与去年同比${y.coreYoyTxt}，` +
           `其中一般及以上等级火灾${e.nCoreMajor}起` +
-          (e.nCoreMajor ? `（${HT.groupDesc(e.coreMajorList, 999, c.cfg.shortTown !== false)}）` : '') +
+          (e.nCoreMajor ? `（${HT.groupDesc(e.coreMajorList, 999, true)}）` : '') +
           `，轻微火灾${e.nCoreMinor}起` +
-          (e.nCoreMinor ? `（${HT.groupDesc(e.coreMinorList, 999, c.cfg.shortTown !== false)}）` : '') + `。`);
+          (e.nCoreMinor ? `（${HT.groupDesc(e.coreMinorList, 999, true)}）` : '') + `。`);
         s.push(c.cfg.sensitiveLine || SENSITIVE);
         s.push(c.cfg.tailNote || '');
         return s.join('');
@@ -249,7 +249,7 @@
     ytd: {
       label: '每日主官数据',
       desc: '今年以来五类警情占比、出动车辆与人次、无损火警占比',
-      needs: ['ytdA', 'ytdB'],
+      needs: ['ytdAlarm', 'ytdFire'],
       render(c) {
         const y = c.ytd;
         return `今年以来，${c.cfg.unitName || UNIT_NAME}共接处警${y.T}起【其中火灾扑救${y.F}起，占比${HT.fmtUnit(y.uF)}%；` +

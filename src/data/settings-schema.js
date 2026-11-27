@@ -199,36 +199,32 @@
        set   同一件事的哪一套值（'day' / 'week'）。带它的行按切换按钮显隐，
              两套同时在 DOM 里，fill / collect 各读各的，不需要额外的分支 */
 
-  /* 伤亡那四行每天 / 每周各一套（1.12.0）。
-     为什么用工厂而不是抄两遍：抄两遍之后，"把'人数留空则此项不出现'这句话改一下"
-     就会只改到其中一套。键名规则只写在这里——weekly 一套一律加 week 前缀，
-     f 与 cfg 都用这个键名，于是两套的控件名天然不撞。 */
-  const casRows = (set) => {
-    const w = set === 'week';
-    const K = k => (w ? 'week' + k.charAt(0).toUpperCase() + k.slice(1) : k);
+  /* 伤亡四行（（1.15.0）：只留一套）。
+     以前每日、每周各一套（每周那套数字），因为它们要同时挂在
+     日报与周报两套模板上。现在一期只出一份组合，"这一期死了几个人、同比多少"
+     本来就只有一组数——两套并存的唯一后果是拿累计数去写一周的伤亡。
+     填的数一律优先于平台值（平台那几个数在报表口径上与上报的对不上）。 */
+  const casRows = () => {
     const emptyDesc = '留空取平台值，填写后以填写值为准';
     const yoyDesc = '人数与幅度填正数，方向点按钮切换；人数留空则此项不出现在正文';
-    /* 周报那句没有百分比（见 config.js 里 wkCasYoy 的 pct:false），
-       所以每周这一套只填人数，幅度那一格连同「上升 / 下降」的联动字一起撤掉。 */
-    const yoyDescW = '只填人数，方向点按钮切换；人数留空则此项不出现在正文';
     return [
       {
-        k: '受伤人数', t: 'num', set, f: K('casHurt'), cfg: K('casHurt'), empty: '',
+        k: '受伤人数', t: 'num', f: 'casHurt', cfg: 'casHurt', empty: '',
         unit: '人', min: 0, max: 9999, step: 1, desc: emptyDesc
       },
       {
-        k: '死亡人数', t: 'num', set, f: K('casDead'), cfg: K('casDead'), empty: '',
+        k: '死亡人数', t: 'num', f: 'casDead', cfg: 'casDead', empty: '',
         unit: '人', min: 0, max: 9999, step: 1, desc: emptyDesc
       },
       {
-        k: '受伤同比', t: 'dirNum', set, f: K('yoyHurtN'), f2: K('yoyHurtP'),
-        cfg: K('yoyHurtN'), cfg2: K('yoyHurtP'), dir: K('yoyHurtDir'),
-        unit: '人', unit2: '%', noPct: w, desc: w ? yoyDescW : yoyDesc
+        k: '受伤同比', t: 'dirNum', f: 'yoyHurtN', f2: 'yoyHurtP',
+        cfg: 'yoyHurtN', cfg2: 'yoyHurtP', dir: 'yoyHurtDir',
+        unit: '人', unit2: '%', desc: yoyDesc
       },
       {
-        k: '死亡同比', t: 'dirNum', set, f: K('yoyDeadN'), f2: K('yoyDeadP'),
-        cfg: K('yoyDeadN'), cfg2: K('yoyDeadP'), dir: K('yoyDeadDir'),
-        unit: '人', unit2: '%', noPct: w, desc: w ? yoyDescW : yoyDesc
+        k: '死亡同比', t: 'dirNum', f: 'yoyDeadN', f2: 'yoyDeadP',
+        cfg: 'yoyDeadN', cfg2: 'yoyDeadP', dir: 'yoyDeadDir',
+        unit: '人', unit2: '%', desc: yoyDesc
       }
     ];
   };
@@ -289,16 +285,11 @@
             /* 长按 + 警告色：整份组合连同"接哪几段"一起删掉，没有撤销 */
             { act: 'comboDel', text: '删除', hold: true, title: '按住不放删除当前组合' }
           ],
-          /* 日 / 周切换：它决定现在编的是哪一叠组合（每份组合自带周期）。
-             与标题栏那颗是**同一个控件**（.ht-per），不是另一套长相。 */
+          /* （1.15.0）这一页不再有日 / 周切换（用户原话「简报组合里就只需要
+             组合，不需要切换」）：组合本身就是切换项，标题栏那几段就是这几份。
+             一份组合的周期是它自己的属性，挂在行末那颗小字上（点了开浮层挑）。 */
           rows: [
-            {
-              t: 'body',
-              body: '<div class="st-tpbar">' +
-                '<span class="ht-per" data-f="tpseg" role="group" aria-label="编哪一份组合"></span>' +
-                '</div>'
-            },
-            /* 该周期有哪些组合。行是"选哪一份来编"，不是出稿顺序——
+            /* 有哪些组合（全部）。行是"选哪一份来编"，不是出稿顺序——
                一次只出一份组合，所以没有上下移、没有"移出本方案"。 */
             { t: 'body', body: '<div class="st-plan" data-f="plan"></div>' },
             /* 当前组合接的那几段（有序）。行是引用，正文在「文字模板」页。 */
@@ -307,18 +298,7 @@
         },
         {
           id: 'cas', title: '伤亡数据',
-          rows: [
-            /* 两套同时存在，这里只换"看得见哪一套"。切走的那套值留在自己的
-               输入框里，保存时一并收走——切来切去不会丢数。 */
-            {
-              t: 'body',
-              body: '<div class="st-tpbar">' +
-                '<span class="ht-per" data-f="casseg" role="group" aria-label="伤亡填哪一套"></span>' +
-                '</div>'
-            },
-            ...casRows('day'),
-            ...casRows('week')
-          ]
+          rows: casRows()
         },
         {
           id: 'geo', title: '区县口径',
@@ -334,14 +314,6 @@
               items: HT.CAUSE_OPTIONS,
               desc: '勾选的原因按起数单列，其余并入「其他正在调查中」'
             },
-            {
-              k: '区县用简称', t: 'switch', f: 'shortTown', cfg: 'shortTown',
-              desc: '「奉节县」写作「奉节」'
-            },
-            {
-              k: '并入两江', t: 'switch', f: 'townMerge', cfg: 'townMerge',
-              desc: '渝北、江北、两江新区合并为「两江」，起数相加'
-            }
           ]
         }
       ]
@@ -651,8 +623,6 @@
        pick 是日 / 周各自选中的那一个。 */
     combos: 'ui',
     pick: 'ui',
-    shortTown: 'ui',
-    townMerge: 'ui',
     coreTowns: 'ui',
     /* 2026-11-17（1.8.0）：人数不再整句手填，拆成"设置页填数字、措辞进模板"。
        六个新键都在「模板 · 人数」那一节里，其中四格是数字、两个 dir 是那颗
@@ -665,17 +635,6 @@
     yoyDeadDir: 'ui',
     yoyDeadN: 'ui',
     yoyDeadP: 'ui',
-    /* 本周那一套（1.12.0）：同一组控件、切到「每周」才显示，所以仍是界面项。
-       幅度那两格例外（1.12.14）：周报那句不带百分比（见 phrases.js 的
-       wkCasYoy 传 pct:false），界面上不再画，键留着不清零，归 legacy。 */
-    weekCasHurt: 'ui',
-    weekCasDead: 'ui',
-    weekYoyHurtDir: 'ui',
-    weekYoyHurtN: 'ui',
-    weekYoyHurtP: 'legacy',
-    weekYoyDeadDir: 'ui',
-    weekYoyDeadN: 'ui',
-    weekYoyDeadP: 'legacy',
     causePick: 'ui',
     cooldownSec: 'ui',
     closeOnOutside: 'ui',

@@ -105,6 +105,7 @@
               <button type="button" data-act="del" aria-label="删除这一段"${list.length <= 1 ? ' disabled' : ''}>${HT.ICON.trash}</button>
             </span>
           </div>
+          ${winLine(t.text)}
           ${ed ? `<div class="st-ed">
             <div class="st-tools">${(HT.INS_CATS || []).map(x =>
           `<button type="button" data-cat-ins="${esc(x.c)}"
@@ -126,6 +127,22 @@
       if (o.onChange) o.onChange();
     }
 
+    /** 这一段按哪些窗口取数（1.15.0）：**只读**一行。
+     *
+     *  为什么要写在卡片上：取数窗口挂在**变量**上而不是段上——同一段话里
+     *  「今日处置」用本期、「今年以来」用年累计，是合法的，不必拆成两段。
+     *  代价是这样一来"这一段到底取哪几段数"在界面上看不见，只能读正文去猜。
+     *  这一行就是把那个推断结果摆出来：`HT.needs` 汇总占位符要的数据源，
+     *  `HT.winSummary` 按窗口族的固定顺序说成「本期 · 今年以来」。
+     *  它跟着正文变（syncCnt 里一起刷），但不接受编辑——它不是配置，
+     *  而是"你写的这段字需要什么"的结论。 */
+    function winLine(text) {
+      let s = '';
+      try { s = HT.winSummary(HT.needs(text)); } catch (e) { s = ''; }
+      return '<div class="st-tpl-w"><span class="st-wk">本段取数窗口</span>' +
+        '<b>' + esc(s || '不取数') + '</b></div>';
+    }
+
     function syncCnt(ce) {
       if (!ce) return;
       const text = readEditor(ce);
@@ -135,6 +152,14 @@
       const row = ce.closest('.st-tpl');
       const sum = row && row.querySelector('.st-sum');
       if (sum) sum.textContent = HT.summary(text);
+      /* 取数窗口那一行也跟着变：删掉一个「今年以来」的变量，
+         卡片上还写着「本期 · 今年以来」，下一段就会照着它去配数据源。 */
+      const win = row && row.querySelector('.st-tpl-w b');
+      if (win) {
+        let s = '';
+        try { s = HT.winSummary(HT.needs(text)); } catch (e) { s = ''; }
+        win.textContent = s || '不取数';
+      }
     }
 
     /** 保存正在编辑的那段文字（编辑区是唯一真相，切换前先落回 list） */

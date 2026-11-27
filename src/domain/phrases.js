@@ -62,35 +62,21 @@
   }
 
   /**
-   * 本周伤亡结句。
+   * 伤亡结句（全市口径）。
    *
-   * 数字两个来源，按顺序取：设置页「每周」那一套（weekCasHurt / weekCasDead）
-   * 优先，留空才用平台本周值。与每日同一条规矩——设置页填的是人对着周报抄的
-   * 数，平台那几个数在报表口径上与上报的对不上，所以平台是兜底不是首选。
+   * 与上面那句只差主语：「全市火灾无人员伤亡。」——它出现在「…占比66.84%）」
+   * 之后，一个「全市」把主语从队伍换回辖区，读起来才接得上。
    *
-   * 每日那两格（casHurt / casDead）是**今年以来累计**，不参与这里：
-   * 拿累计数写一周的伤亡，等于把「53 人受伤」说成一星期的。
-   *
-   * 文风与每日那句不同：周报写「全市火灾无人员伤亡。」——
-   * 主语是「全市火灾」，不是「火灾」。这一句出现在「…占比66.84%）」之后，
-   * 一个「全市」把主语从队伍换回辖区，读起来才接得上。
+   * 以前这是"周报专用"的第二套数字（每周那套数字）。（1.15.0）起
+   * **一套数字**：一期只出一份组合，手填的就是这一期的伤亡，不存在"日一套周一套"。
+   * 要哪种主语由模板挑变量，不由周期替人决定。
    */
-  function weekCasSentence(cfg, week) {
-    const w = week || {};
-    const c = cfg || {};
-    /* 空 = 这次照抄平台；填了 0 就是 0（0 与「没填」是两件事） */
-    const pick = (v, dft) => {
-      const s = String(v == null ? '' : v).trim();
-      if (s) { const n = Number(s); if (Number.isFinite(n)) return n; }
-      return Number.isFinite(dft) ? dft : null;
-    };
-    const h = pick(c.weekCasHurt, w.hurt);
-    const d = pick(c.weekCasDead, w.dead);
-    if (h === null || d === null) return '〔未取到：本周伤亡人数〕';
-    if (!h && !d) return '全市火灾无人员伤亡。';
-    if (!h) return `全市火灾未造成人员受伤，造成${d}人死亡。`;
-    if (!d) return `全市火灾造成${h}人受伤，未造成人员死亡。`;
-    return `全市火灾造成${h}人受伤，${d}人死亡。`;
+  function casSentenceCity(cfg, y) {
+    const c = casNumbers(cfg, y);
+    if (!c.hurt && !c.dead) return '全市火灾无人员伤亡。';
+    if (!c.hurt) return `全市火灾未造成人员受伤，造成${c.dead}人死亡。`;
+    if (!c.dead) return `全市火灾造成${c.hurt}人受伤，未造成人员死亡。`;
+    return `全市火灾造成${c.hurt}人受伤，${c.dead}人死亡。`;
   }
 
   /**
@@ -134,22 +120,18 @@
    * @returns {object} ph 命名空间
    */
   function tplFacts(c) {
-    const y = c.ytd, d = c.day, e = c.det, ty = c.ty, yo = c.yoy, cfg = c.cfg;
-
-    /* 每周那一套数（1.12.0）：键名与每日那套一一对应，只是前缀不同。
-       摊成小对象是为了让 casYoySentence 这类"读 cfg 键"的函数原样复用——
-       它们不关心这套数来自哪一组输入框。 */
-    const wk = {
-      casHurt: cfg.weekCasHurt, casDead: cfg.weekCasDead,
-      yoyHurtDir: cfg.weekYoyHurtDir, yoyHurtN: cfg.weekYoyHurtN, yoyHurtP: cfg.weekYoyHurtP,
-      yoyDeadDir: cfg.weekYoyDeadDir, yoyDeadN: cfg.weekYoyDeadN, yoyDeadP: cfg.weekYoyDeadP
-    };
+    /* 事实对象按**窗口族**分层（1.15.0）：`c.cur` 是本期（明细与六类类型也在它
+       下面），`c.ytd` 是今年以来，`c.last` 是去年同期。成品句分两族：
+       `ph.cur` 描述本期，`ph.yoy` 拿两个窗口比。 */
+    const y = c.ytd, d = c.cur, e = c.cur.det, ty = c.cur.ty, yo = c.cur, cfg = c.cfg;
 
     /* ── 有效条目同比 ────────────────────────────────────
-       分母是**去年年初至今**的有效累计，按同一窗口从平台查回来的（以 W.YTDL 取数）。
+       分母是**去年年初至今**的有效累计，按同一窗口从平台查回来的（以 W.lastYtd 取数）。
        不维护手工月度数：2025 年那一份是补录造成的特例，不为每年都建一张账。
        分母没取到（接口出错）就留空，正文退回「同比x」，不拿别的数顶。 */
-    const lastCas = y.CLast;
+    /* 同期分母：去年年初至今的有效累计（1.15.0 挪到 lastYtd 族下）。
+       取不到就是 null，正文退回「同比x」，不拿别的数顶。 */
+    const lastCas = c.lastYtd ? c.lastYtd.C : null;
     const casYoy = HT.casYoyWord(y.C, lastCas);
 
     /* ── 人数：设置页那两格数字优先（1.8.0），空则用平台的 ──
@@ -205,66 +187,52 @@
     /* 第三参把「区域用简称」这个设置传下去。以前所有调用点都没传，
        groupDesc 里 shortOn 恒为 undefined，那个开关形同虚设：
        关掉它，正文照样写「万州3起」。 */
-    const shortOn = cfg.shortTown !== false;
+    /* 区县一律名称（1.15.0 撤掉了"用简称"这个开关）：要全称就把那一处变量
+       换成 listCityFull 写法。开关只能整份稿子二选一，而实际写法常常
+       "列举处用简称、指名时用全称"——所以它本来就该是变量的写法。 */
+    const shortOn = true;
     const wrapAll = list => (list && list.length ? `（${HT.groupDesc(list, 999, shortOn)}）` : '');
 
     return {
-      /* 时间 */
-      /* 去年年份取窗口**右端**那一年再减一：日报跨年那天（12月31日18时至1月1日
-         18时）起点还在去年，按起点算会把「同比2025年」写成「同比2024年」。 */
-      yoyYear: (c.W.DAY || c.W.WEEK).e.getFullYear() - 1,
-      /* 段首那句的日期不在这里出：它是模板里的 {{f:W.DAY.e|...}} 标签，
-         写法（11月11日 / 2026年11月11日 / 11/11）由标签本身决定。
-         以前这里按 cfg.docDate 拼一个带逗号的串，实际上是"第二个地方决定同一件事"。
-         取 DAY.e 而不是 DAY.s 的理由没变：那一段写的是**结算到的那一天**，
-         DAY 窗口起点是前一天，用起点会写出「11月12日，全市…」，
-         与「每日记录数据」开头的「截至11月13日18时」差一天。 */
+      /* ── ph.yoy：两个窗口比出来的东西 ──────────────────────── */
+      yoy: {
+        /* 去年年份取窗口**右端**那一年再减一：日报跨年那天（12月31日18时至1月1日
+           18时）起点还在去年，按起点算会把「同比2025年」写成「同比2024年」。 */
+        year: (c.win.cur || c.win.ytd).e.getFullYear() - 1,
+        /* 今年以来有效条目同比：今年 YTD 有效比**去年 YTD 有效**，两个数都按同一
+           窗口从平台实查（后者见 report.js 的 lastYtdFire 数据源）。分母取不到时
+           退回「同比x」，出稿人自己填——宁缺毋滥。 */
+        fire: casYoy ? '同比' + casYoy : HT.CAS_FIRE_YOY_TEXT,
+        /* 人数同比：数字由设置页给，方向由那个「增加 / 减少」按钮给。
+           plain 写法用顿号、不带百分比（周报那种写法）。 */
+        casualty: casYoySentence(cfg),
+        abs: y.yoyC === null ? '' : Math.abs(y.yoyC).toFixed(2)
+      },
 
-      /* 今年以来 · 人数。
-         只保留**人数**，同比整句撤掉：HZ_01 的 [7][8] 是"下降为正"的
-         增减量，方向只写在 templateContent 的字面里，按符号判必有一半月份写反，
-         反推的去年人数会跟着差一倍。用户明确不要这句，dDead/dHurt 也不再取。 */
-      casualty,
-      /* 方向从报表 templateContent 里读（见 segments.js 的 dirOf）：
-         HZ_01 的 values 只有幅度，没有方向列，按符号猜会把上升写下降。 */
-      /* 人数同比：四个数字由设置页给，方向由那个「增加 / 减少」按钮给。
-         这句接在人数结句后面，所以自带前导逗号；两侧都没填时返回空串，
-         模板里「有效条目同比x。」照样读得通。 */
-      casYoyX: casYoySentence(cfg),
-      /* 周报用的一对：本周伤亡结句与本周伤亡同比，**只读每周那一套数**
-         （weekCas* / weekYoy*），与上面两格（今年以来累计）互不影响。
-         本年那半句仍用上面两个成品串，所以两套数不会在两处漂开。
+      /* ── ph.cur：本期的描述句 ────────────────────────────── */
+      cur: {
+        /* 伤亡：设置页填了就用填的，空则用平台本期值 */
+        casualty: casSentence(cfg, { hurt: d.hurtRaw, dead: d.deadRaw }),
+        casualtyCity: casSentenceCity(cfg, { hurt: d.hurtRaw, dead: d.deadRaw }),
+        coreTown: e.nCore ? `（${HT.groupDesc(e.coreTownList, 5, shortOn)}）` : '',
+        town: e.count ? `，${HT.groupDesc(e.townList, 5, shortOn)}` : '',
+        cause: causePart,
+        major: wrapAll(e.majorList),
+        /* 轻微火灾的区县分布（1.12.14）：写法与上面几条同源（groupDesc：
+           同起数的一组写「各 N 起」，组间用「，」）。列表是**数出来**的、
+           句首的起数是**减出来**的（成灾 − 一般及以上），两者对不上时整条括号
+           不出现（见 report.js 的 minorListOk）。 */
+        minor: e.minorListOk ? wrapAll(e.minorList) : '',
+        coreMajor: wrapAll(e.coreMajorList),
+        coreMinor: wrapAll(e.coreMinorList),
+        /* 条目类型整句：只列非零项，建构筑物带"其中居住场所"，全零整句消失 */
+        type: typeSen ? `，经初步核查火灾类型占比情况：${typeSen}` : ''
+      },
 
-         两句取的键名不同：结句那句直接读主配置的 weekCasHurt / weekCasDead，
-         同比那句则把 weekYoy* 摊成 wk 交给 casYoySentence——它读的是不带前缀的
-         键（casHurt / yoyHurtN），摊一层比在它内部再加一套分支省事。 */
-      wkCasualty: weekCasSentence(cfg, c.week),
-      wkCasYoy: casYoySentence(wk, { pct: false, sep: '、' }),
-      /* 有效条目同比：今年 YTD 有效比**去年 YTD 有效**，两个数都按同一窗口
-         从平台实查（后者见 report.js 的 ytdLast 数据源）。
-         分母取不到时退回「同比x」，出稿人自己填——宁缺毋滥。 */
-      yoyCSen: casYoy ? '同比' + casYoy : HT.CAS_FIRE_YOY_TEXT,
-      /* 去年同期累计的起数：模板想写「（去年同期 N 起）」时用这个 */
-      lastCas: lastCas == null ? '' : String(lastCas),
-      yoyCabs: y.yoyC === null ? '' : Math.abs(y.yoyC).toFixed(2),
-      pctN: HT.pct(y.N, y.F),
-
-      /* 当日明细 · 分布 */
-      coreTownDesc: e.nCore ? `（${HT.groupDesc(e.coreTownList, 5, shortOn)}）` : '',
-      townLeadDesc: e.count ? `，${HT.groupDesc(e.townList, 5, shortOn)}` : '',
-      causePart,
-      majorDesc: wrapAll(e.majorList),
-      /* 轻微火灾的区县分布（1.12.14）：写法与上面三条同源（groupDesc：
-         同起数的一组写「各 N 起」，组间用「，」）——「轻微火灾8起（渝中、
-         两江、沙坪坝各2起，巴南、南岸各1起）」。
-         列表是**数出来**的、句首的起数是**减出来**的（成灾 − 一般及以上），
-         两者对不上时整条括号不出现（见 report.js 的 minorListOk）。 */
-      minorDesc: e.minorListOk ? wrapAll(e.minorList) : '',
-      coreMajorDesc: wrapAll(e.coreMajorList),
-      coreMinorDesc: wrapAll(e.coreMinorList),
-
-      /* 条目类型整句 */
-      typeSeg: typeSen ? `，经初步核查火灾类型占比情况：${typeSen}` : ''
+      /* ── ph.ytd：今年以来的描述句 ────────────────────────── */
+      ytd: {
+        pctN: HT.pct(y.N, y.F)
+      }
     };
   }
 
@@ -275,6 +243,6 @@
   }
 
   Object.assign(HT, {
-    tplFacts, attachPhrases, casNumbers, casSentence, casYoySentence, weekCasSentence
+    tplFacts, attachPhrases, casNumbers, casSentence, casSentenceCity, casYoySentence
   });
 })(typeof window !== 'undefined' ? window : globalThis);

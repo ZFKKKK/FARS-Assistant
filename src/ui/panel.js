@@ -78,7 +78,8 @@
         <!-- （1.12.17）起这一颗**不再带 .ht-seg**：那套旧样式自带 4px 内边距、
              格间 gap 与「选中块」白底，与新滑块的 2px 裁剪窗口对不上——
              两套 padding 一起生效时，滑块会比选中那一格高 4px、上移 2px。 -->
-        <span class="ht-per" id="ht-per" role="group" aria-label="统计周期"></span>
+        <!-- （1.15.0）组合开关：段数 = 配置里的组合数，段上写组合名 -->
+        <span class="ht-per" id="ht-per" role="group" aria-label="出哪一份简报"></span>
         <button class="ht-ico ht-gen" id="ht-gen" type="button"
                 aria-label="按条件时间查询成文" aria-disabled="true">${HT.markSvg(HT.DEFAULT_UI.mark)}</button>
         <!-- 拿走成品：复制全文 / 导出（清单或统计报表二选一）。只用图标，
@@ -993,14 +994,32 @@
         `${d.getHours()}时${pad(d.getMinutes())}分`;
     }
 
-    /** 这一轮是「每日」还是「每周」。只有一个来源：配置里的 period。
-        读处一律走这个函数，不在各自的地方各判一次 `=== 'week'`——
-        那样以后加第三种周期（比如月度）时要改十几处。 */
-    const periodOf = () => (cfg && cfg.period === 'week' ? 'week' : 'day');
+    /** 这一期按哪种窗口取数。只有一个来源：配置里的 period。
+        读处一律走这个函数，不在各自的地方各判一次 `=== 'week'`。
+        （1.15.0）认的不再是"是不是 week"，而是"是不是合法周期"：
+        月 / 季 / 年同样是窗口，落到 day 就会把本月的数写成当日。 */
+    const periodOf = () => (HT.isPeriod && HT.isPeriod(cfg && cfg.period)
+      ? String(cfg.period) : 'day');
 
-    /** 「日报 / 周报」。导出成功的提示里要说清这一份是哪套周期导的：
-        两者窗口常常落在同一个日期段，光看文件名分不出来。 */
-    const perCn = () => (periodOf() === 'week' ? '周报' : '日报');
+    /** 开关上那几段 = 配置里的组合（1.15.0）。
+        面板只用"全部组合"这一个列表：周期那层过滤是设置页的事——
+        标题栏要的是"我在切哪一份稿子"，不是"这一档有几个周期"。 */
+    const perList = () => {
+      try { return HT.combosAll(cfg || {}); } catch (e) { return []; }
+    };
+
+    /** 当前选中的组合：cfg.period + pick 一起定。
+        两个键都要看——period 决定窗口，pick 决定同周期里出哪一份。 */
+    const curCombo = () => {
+      try { return HT.comboOf(cfg || {}, periodOf()); } catch (e) { return null; }
+    };
+
+    /** 「这一份叫什么」。导出成功的提示里要说清导的是哪一份：
+        两份组合的窗口常常落在同一个日期段，光看文件名分不出来。 */
+    const perCn = () => {
+      const c = curCombo();
+      return (c && c.name) || '简报';
+    };
 
     /** 最近一次取数用的那一刻。读数以它为准，不跟墙钟走。
      *
@@ -1042,18 +1061,17 @@
       /* 这一轮的窗口区间挂在容器上，不挂 title：标题栏不要悬停黑框（1.12.13），
          但自检要能读到"点周之后窗口确实换了"——data-win 不显示、不打断视线，
          也是调试时唯一能一眼看出"现在取的是哪一段"的地方。 */
-      rangeBox.dataset.win = W.dayRange;
-      /* 周期开关：两颗按钮就是两套模板的开关，切换会把窗口换成对应的那一段
-         （当日 24 小时 / 本周一至今）。不带「统计周期」四个字——
-         标题栏没有第二行给它，而"日｜周"本身已经说明了维度。
-         （1.12.11）从「每日 / 每周」压成「日 / 周」：两颗两字按钮在标题栏里
-         占 84px，压到 52px 之后，读数那一块能多出两个字的位置给完整日期，
-         而"日 / 周"在"统计周期"这个分组里不会有第二种读法。
-         （1.12.13）连 title 一起撤了：标题栏是常驻的一条，鼠标划过就冒出一个
-         黑框，比它给出的那点信息更吵。完整说法留在 aria-label 里给读屏用。
-         （1.12.16）两颗按钮底下加一块会滑的滑块（rubber segment）：换项时
-         它先横跨新旧两格、末端越过一点再弹回来。滑块只在第一次画时建一次，
-         之后 tick 每秒重画标题栏也不会把它冲掉。 */
+      rangeBox.dataset.win = W.cur.range;
+      /* 周期开关 —— （1.15.0）**段就是组合**。
+         用户的话：「本质上切换按钮是在切组合一、组合二」：他给组合起名「日」「周」
+         「月」，开关上就出现日 / 周 / 月；起名「日常简报」「专项」就是那六个字。
+         所以这里不再写死 day/week 两颗，而是按 cfg.combos 现列——
+         删掉一份组合，那颗自己消失；新建一份，那颗自己长出来。
+         段上仍不带「统计周期」四个字：标题栏没有第二行给它，而"日｜周"本身
+         已经说明了维度。（1.12.13）连 title 一起撤了：标题栏是常驻的一条，
+         鼠标划过就冒出一个黑框，比它给出的那点信息更吵。完整说法留在 aria-label。
+         滑块（1.12.16）：换项时它先横跨新旧两格、末端越过一点再弹回来；
+         只在"组合列表变了"时重建，之后 tick 每秒重画标题栏也不会把它冲掉。 */
       paintPer();
       /* 下拉上沿贴着标题栏下沿：标题栏高度随字号会变，写死在 CSS 里
          遇到大字号就会压住状态那一行，所以按实测高度挪。 */
@@ -1061,32 +1079,67 @@
       paintSess();
     }
 
+    /** 段上那几个字：组合名。标题栏宽度只够每段三四个字——
+     *  「日 / 周 / 月」这种一字名原样显示（用户就是这么起名的），
+     *  长名字截断加省略号，完整名字留在 aria-label 里（1.12.13 起不挂 title）。
+     *  预算按段数分：段越多每段越窄，否则三份「日常简报」会把读数挤成省略号
+     *  （ui-audit 的「条件时间的值完整显示」那条就是这条预算的看门人）。
+     *  截断在 JS 里做而不是 CSS ellipsis：滑块里那几份副本必须与按钮上
+     *  是**同一串字**，否则反白后露出的是另一个词。 */
+    const labBudget = n => (n <= 2 ? 4 : (n === 3 ? 3 : 2));
+    const perLabel = (c, b) => {
+      const n = String((c && c.name) || '');
+      const k = b || 3;
+      return n.length > k ? n.slice(0, k - 1) + '…' : n;
+    };
+    /** 读屏用的一句话：这份组合按哪种窗口取数 */
+    const perOf = c => {
+      const m = (HT.periodMeta ? HT.periodMeta(c && c.period) : null) || { win: '', of: '' };
+      return m.win + '，' + m.of;
+    };
+
     function paintPer() {
-      const per = periodOf();
-      if (!perBox.querySelector('.ht-thumb')) {
-        /* 滑块里那两份字是按钮的副本：底是强调色，副本用反白，
+      const list = perList();
+      const cur = curCombo();
+      const cid = cur ? cur.id : '';
+      const bud = labBudget(list.length);
+      const lab = c => perLabel(c, bud);
+      /* 一份组合都没有（配置坏到连出厂那份都取不到）就整块收起：
+         一格开关是"没得选"，占着标题栏只会把读数挤窄。 */
+      perBox.hidden = list.length < 2;
+      /* 组合列表变了才重建：tick 每秒重画标题栏，重建会把滑块冲掉、
+         连着播一遍入场。签名里带名字——改组合名也要换段上的字。 */
+      const sig = list.map(c => c.id + '\u0001' + lab(c)).join('\u0002');
+      if (perBox.getAttribute('data-sig') !== sig) {
+        /* 滑块里那几份字是按钮的副本：底是强调色，副本用反白，
            滑块盖住哪一格，哪一格就"反色"了——参考实现就是这么做的，
            比"底下垫一块白、字另外变色"更稳：拉伸到一半时两格都只反一半。 */
         perBox.innerHTML = '<i class="ht-thumb" aria-hidden="true">' +
-          '<span class="ht-per-copy">日</span><span class="ht-per-copy">周</span></i>' +
-          '<button type="button" data-per="day"' +
-          ' aria-label="统计周期：日（条件时间往前 24 小时）">日</button>' +
-          '<button type="button" data-per="week"' +
-          ' aria-label="统计周期：周（本周一 0 时至条件时间）">周</button>';
+          list.map(c => '<span class="ht-per-copy">' + esc(lab(c)) + '</span>').join('') +
+          '</i>' +
+          list.map(c => '<button type="button" data-per="' + esc(c.id) + '"' +
+            ' aria-checked="false"' +
+            ' aria-label="' + esc(c.name + '：' + perOf(c)) + '">' +
+            esc(lab(c)) + '</button>').join('');
+        perBox.setAttribute('data-sig', sig);
+        /* 列表变了 = 每一格的位置都变了，滑块不该从旧位置"滑"过去（那是假动画） */
+        perBox.setAttribute('data-per', '');
       }
       perBox.querySelectorAll('[data-per]').forEach(b => {
-        b.classList.toggle('on', b.getAttribute('data-per') === per);
-        b.setAttribute('aria-checked', b.getAttribute('data-per') === per ? 'true' : 'false');
+        const on = b.getAttribute('data-per') === cid;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-checked', on ? 'true' : 'false');
       });
-      /* 只有"周期真的变了"才滑：重画标题栏（存盘、状态字变化）也会走到这里，
+      /* 只有"选中的真变了"才滑：重画标题栏（存盘、状态字变化）也会走到这里，
          每次都滑一遍等于每次都在动，人分不清哪一下才是他自己点的。 */
       const prev = perBox.getAttribute('data-per');
-      perBox.setAttribute('data-per', per);
-      placeThumb(prev !== null && prev !== per);
+      perBox.setAttribute('data-per', cid);
+      placeThumb(prev !== null && prev !== '' && prev !== cid);
     }
 
     /** 把滑块贴到当前选中的那一格；animate=false 时直接落位 */
     function placeThumb(animate) {
+      if (perBox.hidden) return;
       const t = perBox.querySelector('.ht-thumb');
       if (!t) return;
       const el = perBox.querySelector('[data-per].on');
@@ -1194,24 +1247,40 @@
      *
      * 缓存也要清：窗口从 24 小时变成一周，同一批缓存的响应全都不作数了。
      */
-    async function setPeriod(p) {
-      const next = p === 'week' ? 'week' : 'day';
-      if (periodOf() === next) return;
+    /**
+     * 换组合：把这一期出哪一份稿子换成另一份（1.15.0）。
+     *
+     * 三件事一起做，缺一件都会让人以为点了没反应：
+     *   1. 记进配置（`period` 决定窗口、`pick[period]` 决定同周期里出哪一份）；
+     *   2. 已经有稿子就**按新组合重取一份**。留着上一份的正文最危险：
+     *      上面写着「每日」而下面是周报的数，看着完全正常；
+     *   3. 缓存全清——窗口长度都换了，同一批缓存的响应一个都不作数。
+     *
+     * 参数是**组合 id**，不是周期：标题栏那几段就是配置里的组合，段的身份是组合。
+     */
+    async function setCombo(cid) {
+      const hit = perList().filter(c => c.id === cid)[0];
+      if (!hit || hit.id === (curCombo() || {}).id) return;
+      const next = HT.isPeriod(hit.period) ? hit.period : 'day';
       cfg.period = next;
+      const pk = Object.assign({}, cfg.pick || {});
+      /* 同一周期的几份组合各记各的：切回日那一档时，还是上次点的那一份 */
+      pk[next] = hit.id;
+      cfg.pick = pk;
       /* 滑块由 paintPer 比对 data-per 决定滑不滑：改完 cfg 再 showMeta，
          滑块自己会滑过去；写失败时按钮会被改回来，滑块跟着回去——
          两个方向都看得见"这一下没成"。 */
       try {
         await HT.saveCfg(cfg);
       } catch (e) {
-        hint('周期没存上：' + HT.ERR_CARD.STORAGE.foot, btnGen);
+        hint('组合没存上：' + HT.ERR_CARD.STORAGE.foot, btnGen);
         showMeta();
         return;
       }
       HT.clearCache();
-      /* 周期换了 = 下一轮要取的是另一段，读数立刻按现在的时刻算。
+      /* 换了组合 = 下一轮要取的是另一段，读数立刻按现在的时刻算。
          不推 roundNow 的话，pollAnchor 与 storage 回调会拿上一轮的时刻重画，
-         刚切过去的"周"在读数里看不出来。 */
+         刚切过去的那一份在读数里看不出来。 */
       roundNow = new Date();
       showMeta();
       if (lastRun && !busy) {
@@ -1219,7 +1288,8 @@
         generate();
         return;
       }
-      hint(next === 'week' ? '已切到每周，点查询取本周数据' : '已切到每日，点查询取当日数据', btnGen);
+      hint('已切到' + hit.name + '，点查询取' +
+        ((HT.periodMeta(next) || {}).win || '本期') + '数据', btnGen);
     }
 
     /* 打开期间每秒走一次，只为在跨过截点那一刻把「未到点」翻成「已就绪」。
@@ -1619,8 +1689,9 @@
         applyBase(v);
         return;
       }
+      /* data-per 里放的是**组合 id**（1.15.0）：段就是组合，不是周期 */
       const per = e.target.closest('[data-per]');
-      if (per) { setPeriod(per.getAttribute('data-per')); return; }
+      if (per) { setCombo(per.getAttribute('data-per')); return; }
       if (e.target.closest('#ht-base')) openBaseEdit();
     });
     /* 输入框里回车 = 确定；Esc 先收回编辑态（面板的 Esc 是收起面板，

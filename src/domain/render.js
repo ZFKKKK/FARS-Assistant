@@ -51,6 +51,10 @@
     cnFullDay: { k: 'cnFullDay', label: '2026年11月11日' },
     md: { k: 'md', label: '11/11' },
     listCity: { k: 'listCity', label: '全部区县' },
+    /* 区县全称（1.15.0）：简称是默认，要全称就把那个变量换这一种写法。
+       一个开关管"全稿用不用简称"是错的方向——同一段里既有"两江"又有
+       "两江新区"才是常见的写法，开关只能二选一。 */
+    listCityFull: { k: 'listCityFull', label: '全部区县（全称）' },
     listCity5: { k: 'listCity5', label: '前5个区县' },
     listNames: { k: 'listNames', label: '只列名' },
     /* 时间：一种写法一个 mode。以前这三种写法是三条独立字段，标签里得写着
@@ -77,7 +81,7 @@
      所以空值输出空串而不是破折号——破折号会把标点顶出一个孤零零的「—」。
      成品句不单独成类：它们各自归到语义所属的小类里（人数结句在「人员人数」、
      区域整句在「区域」），写稿的人按"我要说哪件事"找，而不是按"这是不是整句"找。 */
-  const B = (k, label, needs) => ({ k, label, needs, kind: 'blank' });
+  const B = (k, label, needs, modes) => ({ k, label, needs, kind: 'blank', modes });
 
   /**
    * 大类 = 插入菜单的第一级，也是唯一一级：点一下直接插入 def 那个默认项，
@@ -88,168 +92,150 @@
    * def 必须是该类里最常用的那个——点错了能改，点对了省三步。
    */
   const CATS = [
-    { c: 'time', label: '时间', hint: '时段 · 截点 · 日期', def: 'dayRange|rangeFull' },
-    { c: 'alarm', label: '警情', hint: '接处警总量与五类拆分', def: 'ytd.T|num' },
-    { c: 'fire', label: '火灾', hint: '成灾 · 无损 · 伤亡 · 等级', def: 'ytd.C|num' },
-    { c: 'dist', label: '分布', hint: '区县 · 中心城区 · 起火原因', def: 'det.townList|listCity5' },
-    { c: 'type', label: '类型', hint: '六类火灾与占比', def: 'ph.typeSeg|raw' },
-    { c: 'force', label: '出动', hint: '消防车 · 指战员', def: 'yoy.curTruck|num' },
-    { c: 'yoy', label: '同比', hint: '变化幅度与整句措辞', def: 'ph.yoyCSen|raw' }
+    { c: 'time', label: '时间', hint: '时段 · 截点 · 日期', def: 'win.cur.range|rangeFull' },
+    { c: 'alarm', label: '警情', hint: '接处警总量与五类拆分', def: 'cur.T|num' },
+    { c: 'fire', label: '火灾', hint: '成灾 · 无损 · 伤亡 · 等级', def: 'cur.C|num' },
+    { c: 'dist', label: '分布', hint: '区县 · 中心城区 · 起火原因', def: 'cur.det.townList|listCity5' },
+    { c: 'type', label: '类型', hint: '六类火灾与占比', def: 'ph.cur.type|raw' },
+    { c: 'force', label: '出动', hint: '消防车 · 指战员', def: 'cur.truck|num' },
+    { c: 'yoy', label: '同比', hint: '变化幅度与整句措辞', def: 'ph.yoy.fire|raw' }
   ];
 
+  /* ── 字段目录（1.15.0 统一命名）────────────────────────────────
+     键的第一段**必须是窗口族**，一个族一个意思，不许混：
+
+       cur      本期——这一份组合那一段（日报 24 小时、周报本周、月报本月…）
+       ytd      今年以来——1 月 1 日 0 时至条件时间
+       last     去年同期——与 cur 等长，整体往前推一年
+       lastYtd  去年以来——去年 1 月 1 日至去年同期那一刻
+       win      时间文案（起止、基准时刻、几种写法）
+       ph       成品句；第二段仍是族（ph.cur.* 本期描述、ph.yoy.* 两窗比较）
+
+     `cur` 下面的 `det`（成灾明细分布）与 `ty`（六类构成）是**主题**，
+     不是第二层窗口——它们的数据也来自 cur 那一段。
+
+     为什么不叫 day / week：那两个词是"日历长度"，而本期有多长由组合定。
+     叫 day 的字段在月报里会显示成「当日」，读起来就是错的。 */
   const GROUPS = [
     /* ══ 时间 ══ */
     {
-      c: 'time', g: '统计时段',
+      c: 'time', g: '本期',
       items: [
-        TW('dayRange', '本期时段', {
-          rangeFull: 'dayRange', rangeDay: 'dayRangeDay', rangeShort: 'dayRangeShort'
+        TW('win.cur.range', '本期时段', {
+          rangeFull: 'win.cur.range', rangeDay: 'win.cur.rangeDay', rangeShort: 'win.cur.rangeShort'
         }),
-        /* 周报那句「11月9日0时至11月15日18时」。与 dayRange 是同一个窗口，
-           只是周报的写法要带「0时」，所以单独一个字段；每日模板里插它会拿到
-           同样的日期，不会出错。 */
-        TW('weekRange', '本周时段', { rangeFull: 'dayRange' }),
-        TW('lastRange', '去年同期时段', { rangeFull: 'lastRange' })
+        D('win.cur.s', '本期开始日期'),
+        D('win.cur.e', '本期结束日期')
+      ]
+    },
+    {
+      c: 'time', g: '去年同期',
+      items: [
+        TW('win.last.range', '去年同期时段', { rangeFull: 'win.last.range' }),
+        D('win.last.s', '去年同期开始日期')
       ]
     },
     {
       c: 'time', g: '基准时间',
       items: [
-        TW('anchor', '基准时间', {
-          pointCn: 'anchorText', pointClock: 'anchorClock', pointCnFull: 'anchorCnFull'
+        TW('win.anchor.text', '基准时间', {
+          pointCn: 'win.anchor.text', pointClock: 'win.anchor.clock', pointCnFull: 'win.anchor.cnFull'
         })
       ]
     },
+
+    /* ══ 警情：接处警总量与五类拆分 ══ */
     {
-      c: 'time', g: '日期',
+      c: 'alarm', g: '本期',
       items: [
-        D('W.DAY.s', '本期开始日期'),
-        D('W.DAY.e', '本期结束日期'),
-        D('W.LAST.s', '去年同期日期')
+        N('cur.T', '接处警', ['curAlarm'], '起'),
+        N('cur.F', '火灾扑救', ['curAlarm'], '起'),
+        N('cur.Q', '抢险救援', ['curAlarm'], '起'),
+        N('cur.O', '社会救助及其他', ['curAlarm'], '起')
       ]
     },
-
-    /* ══ 记录：接处警总量与五类拆分 ══ */
+    {
+      c: 'alarm', g: '本期占比',
+      items: [
+        U('cur.uF', '火灾扑救占比', ['curAlarm', 'curFire']),
+        U('cur.uQ', '抢险救援占比', ['curAlarm', 'curFire']),
+        U('cur.uO', '社会救助及其他占比', ['curAlarm', 'curFire'])
+      ]
+    },
     {
       c: 'alarm', g: '今年以来',
       items: [
-        N('ytd.T', '接处警总数', ['ytdA'], '起'),
-        N('ytd.F', '其中火灾扑救', ['ytdA'], '起'),
-        N('ytd.Q', '抢险救援', ['ytdA'], '起'),
-        N('ytd.S', '社会救助', ['ytdA'], '起'),
-        N('ytd.A', '安保勤务', ['ytdA'], '起'),
-        N('ytd.X', '虚假警', ['ytdA'], '起'),
-        N('ytd.O', '社会救助及其他', ['ytdA'], '起')
+        N('ytd.T', '接处警', ['ytdAlarm'], '起'),
+        N('ytd.F', '火灾扑救', ['ytdAlarm'], '起'),
+        N('ytd.Q', '抢险救援', ['ytdAlarm'], '起'),
+        N('ytd.S', '社会救助', ['ytdAlarm'], '起'),
+        N('ytd.A', '安保勤务', ['ytdAlarm'], '起'),
+        N('ytd.X', '虚假警', ['ytdAlarm'], '起'),
+        N('ytd.O', '社会救助及其他', ['ytdAlarm'], '起')
       ]
     },
     {
       c: 'alarm', g: '今年以来占比',
       items: [
-        U('ytd.uF', '火灾扑救占比', ['ytdA']),
-        U('ytd.uQ', '抢险救援占比', ['ytdA']),
-        U('ytd.uS', '社会救助占比', ['ytdA']),
-        U('ytd.uA', '安保勤务占比', ['ytdA']),
-        U('ytd.uX', '虚假警占比', ['ytdA']),
-        U('ytd.uO', '社会救助及其他占比', ['ytdA'])
-      ]
-    },
-    {
-      c: 'alarm', g: '当日',
-      items: [
-        N('day.T', '当日接处警', ['dayA'], '起'),
-        N('day.F', '当日火灾扑救', ['dayA'], '起'),
-        N('day.C', '当日成灾火灾', ['dayB'], '起'),
-        N('day.N', '当日无损火灾', ['dayB'], '起')
+        U('ytd.uF', '火灾扑救占比', ['ytdAlarm']),
+        U('ytd.uQ', '抢险救援占比', ['ytdAlarm']),
+        U('ytd.uS', '社会救助占比', ['ytdAlarm']),
+        U('ytd.uA', '安保勤务占比', ['ytdAlarm']),
+        U('ytd.uX', '虚假警占比', ['ytdAlarm']),
+        U('ytd.uO', '社会救助及其他占比', ['ytdAlarm'])
       ]
     },
 
-    /* ── 本周（1.12.0）──────────────────────────────────────────
-       周报与日报**取的是同一批数据源**，只是窗口不同：window.js 把这一轮要取的
-       那一段统一放在 W.DAY 里，周周期下它就是「本周一 0 时至条件时间」，
-       所以 dayA / dayB / dayHf 这些源不用各来一套。
-
-       那为什么还要 week.* 这一套名字：日报与周报是两套模板，写周报的人
-       在「插入」里找的是「本周成灾火灾」，不是「当日成灾火灾」；而且周报的
-       成灾同比要拿**去年同周、补录前**的数当分母（见 week.yoyC），
-       与日报那句「同比去年年初至今」不是一个分母。名字分开，两者才不会串。 */
+    /* ══ 火灾：有效、无损、人数、等级 ══ */
     {
-      c: 'alarm', g: '本周',
+      /* 成灾与无损同父同子：无损 = 火灾扑救 − 成灾，
+         所以两者的分母都是「本期火灾扑救」（uC、uN 相加等于 uF）。 */
+      c: 'fire', g: '本期成灾与无损',
       items: [
-        N('week.T', '本周接处警', ['dayA'], '起'),
-        N('week.F', '本周火灾扑救', ['dayA'], '起'),
-        N('week.Q', '本周抢险救援', ['dayA'], '起'),
-        N('week.O', '本周社会救助及其他', ['dayA'], '起')
+        N('cur.C', '成灾火灾', ['curFire'], '起'),
+        N('cur.N', '无损火警', ['curFire'], '起'),
+        U('cur.uC', '成灾火灾占比', ['curAlarm', 'curFire']),
+        U('cur.uN', '无损火警占比', ['curAlarm', 'curFire'])
       ]
     },
     {
-      c: 'alarm', g: '本周占比',
+      c: 'fire', g: '今年以来',
       items: [
-        U('week.uF', '本周火灾扑救占比', ['dayA']),
-        U('week.uQ', '本周抢险救援占比', ['dayA']),
-        U('week.uO', '本周社会救助及其他占比', ['dayA'])
-      ]
-    },
-
-    /* ══ 条目：有效、无损、人数、等级 ══ */
-    {
-      c: 'fire', g: '成灾与无损',
-      items: [
-        N('ytd.C', '今年以来成灾火灾', ['ytdA', 'ytdB'], '起'),
-        N('ytd.N', '今年以来无损火警', ['ytdA', 'ytdB'], '起'),
-        U('ytd.uC', '成灾火灾占比', ['ytdA', 'ytdB']),
-        U('ytd.uN', '无损火警占比', ['ytdA', 'ytdB']),
-        B('ph.pctN', '无损火警占火灾扑救比例', ['ytdA', 'ytdB'])
-      ]
-    },
-    {
-      /* 成灾与无损在周报里是同父同子：无损 = 火灾扑救 − 成灾，
-         所以两者的分母都是「本周火灾扑救」（uC、uN 相加等于 uF）。 */
-      c: 'fire', g: '本周成灾与无损',
-      items: [
-        N('week.C', '本周成灾火灾', ['dayB'], '起'),
-        N('week.N', '本周无损火警', ['dayB'], '起'),
-        U('week.uC', '本周成灾火灾占比', ['dayA', 'dayB']),
-        U('week.uN', '本周无损火警占比', ['dayA', 'dayB'])
+        N('ytd.C', '成灾火灾', ['ytdAlarm', 'ytdFire'], '起'),
+        N('ytd.N', '无损火警', ['ytdAlarm', 'ytdFire'], '起'),
+        U('ytd.uC', '成灾火灾占比', ['ytdAlarm', 'ytdFire']),
+        U('ytd.uN', '无损火警占比', ['ytdAlarm', 'ytdFire']),
+        B('ph.ytd.pctN', '无损火警占火灾扑救比例', ['ytdAlarm', 'ytdFire'])
       ]
     },
     {
       c: 'fire', g: '人员伤亡',
       items: [
-        /* 这两个数是**最终值**：设置页填了就用设置页的，没填才用平台的。
-           想自己写人数那句（而不是领 ph.casualty 那四种现成措辞），
-           用这两个标签拼：「条目造成{{f:cas.hurt}}人受伤，{{f:cas.dead}}人死亡。」 */
-        N('cas.hurt', '受伤人数（设置页优先）', ['ytdB'], '人'),
-        N('cas.dead', '死亡人数（设置页优先）', ['ytdB'], '人'),
-        N('ytd.dead', '亡人数（平台原值）', ['ytdB'], '人'),
-        N('ytd.hurt', '伤人数（平台原值）', ['ytdB'], '人'),
-        /* 四种组合（无人数 / 只亡 / 只伤 / 都伤）在 phrases.js 判好，
+        /* 这两个数是**最终值**：设置页填了就用设置页的，没填才用平台本期的。
+           想自己写人数那句（而不是领 ph.cur.casualty 那几种现成措辞），
+           用这两个标签拼：「火灾造成{{f:cur.hurt}}人受伤，{{f:cur.dead}}人死亡。」 */
+        N('cur.hurt', '受伤人数（设置页优先）', ['curFire'], '人'),
+        N('cur.dead', '死亡人数（设置页优先）', ['curFire'], '人'),
+        N('cur.hurtRaw', '受伤人数（平台原值）', ['curFire'], '人'),
+        N('cur.deadRaw', '死亡人数（平台原值）', ['curFire'], '人'),
+        N('ytd.hurt', '今年受伤人数（平台原值）', ['ytdFire'], '人'),
+        N('ytd.dead', '今年亡人数（平台原值）', ['ytdFire'], '人'),
+        /* 几种组合（无人数 / 只亡 / 只伤 / 都伤）在 phrases.js 判好，
            模板这里拿到的就是一整句成品话，不带破折号、不用管标点 */
-        B('ph.casualty', '伤亡结句', ['ytdB'])
+        B('ph.cur.casualty', '伤亡结句', ['curFire']),
+        /* 同一句换成「全市火灾」当主语，用在周报那种语境里 */
+        B('ph.cur.casualtyCity', '伤亡结句（全市口径）', ['curFire'])
       ]
     },
     {
-      /* 本周伤亡**只认平台本周值**，不读设置页那两格：设置页填的是
-         「今年以来」的累计数（53 伤 39 亡），拿到一周里会写成一周的伤亡。
-         结句主语也从「火灾」换成「全市火灾」，见 phrases.js 的 weekCasSentence。 */
-      c: 'fire', g: '本周人员伤亡',
+      c: 'fire', g: '本期火灾等级',
       items: [
-        N('week.hurt', '本周受伤人数', ['dayB'], '人'),
-        N('week.dead', '本周死亡人数', ['dayB'], '人'),
-        B('ph.wkCasualty', '本周伤亡结句', ['dayB']),
-        /* 伤亡同比仍取设置页那四个数（与本年段同一份），只是文书写法不同：
-           不带括号里的百分比、两侧之间用顿号。 */
-        B('ph.wkCasYoy', '本周伤亡同比整句', [])
-      ]
-    },
-    {
-      c: 'fire', g: '火灾等级',
-      items: [
-        N('det.nMajor', '一般及以上等级', ['detD'], '起'),
-        N('det.nMinor', '轻微火灾', ['detD'], '起'),
-        L('det.majorList', '一般及以上分布', ['detD']),
-        B('ph.majorDesc', '一般及以上分布（含括号）', ['detD']),
-        L('det.minorList', '轻微火灾分布', ['detD']),
-        B('ph.minorDesc', '轻微火灾分布（含括号）', ['detD'])
+        N('cur.det.nMajor', '一般及以上等级', ['curDetail'], '起'),
+        N('cur.det.nMinor', '轻微火灾', ['curDetail'], '起'),
+        L('cur.det.majorList', '一般及以上分布', ['curDetail']),
+        B('ph.cur.major', '一般及以上分布（含括号）', ['curDetail']),
+        L('cur.det.minorList', '轻微火灾分布', ['curDetail']),
+        B('ph.cur.minor', '轻微火灾分布（含括号）', ['curDetail'])
       ]
     },
 
@@ -257,145 +243,149 @@
     {
       c: 'dist', g: '区县',
       items: [
-        L('det.townList', '区县分布', ['detD']),
-        N('det.count', '成灾明细条数', ['detD'], '条'),
-        N('det.townSum', '区县加总', ['detD'], '起'),
-        B('ph.townLeadDesc', '区县分布（含前导逗号）', ['detD'])
+        /* 简称是默认写法；要全称不用改设置，把这个变量换一种写法即可
+           （listCityFull）。两种写法能同时出现在一份稿子里。 */
+        L('cur.det.townList', '区县分布', ['curDetail']),
+        N('cur.det.count', '成灾明细条数', ['curDetail'], '条'),
+        N('cur.det.townSum', '区县加总', ['curDetail'], '起'),
+        B('ph.cur.town', '区县分布（含前导逗号）', ['curDetail'])
       ]
     },
     {
       c: 'dist', g: '中心城区',
       items: [
-        N('det.nCore', '中心城区成灾火灾', ['detD'], '起'),
-        L('det.coreTownList', '中心城区分布', ['detD']),
-        N('det.nCoreMajor', '中心城区一般及以上', ['detD'], '起'),
-        N('det.nCoreMinor', '中心城区轻微火灾', ['detD'], '起'),
-        L('det.coreMajorList', '中心城区一般及以上分布', ['detD']),
-        L('det.coreMinorList', '中心城区轻微分布', ['detD']),
-        B('ph.coreTownDesc', '中心城区分布（含括号）', ['detD']),
-        B('ph.coreMajorDesc', '中心城区一般及以上（含括号）', ['detD']),
-        B('ph.coreMinorDesc', '中心城区轻微（含括号）', ['detD'])
+        N('cur.det.nCore', '中心城区成灾火灾', ['curDetail'], '起'),
+        L('cur.det.coreTownList', '中心城区分布', ['curDetail']),
+        N('cur.det.nCoreMajor', '中心城区一般及以上', ['curDetail'], '起'),
+        N('cur.det.nCoreMinor', '中心城区轻微火灾', ['curDetail'], '起'),
+        L('cur.det.coreMajorList', '中心城区一般及以上分布', ['curDetail']),
+        L('cur.det.coreMinorList', '中心城区轻微分布', ['curDetail']),
+        B('ph.cur.coreTown', '中心城区分布（含括号）', ['curDetail']),
+        B('ph.cur.coreMajor', '中心城区一般及以上（含括号）', ['curDetail']),
+        B('ph.cur.coreMinor', '中心城区轻微（含括号）', ['curDetail'])
       ]
     },
     {
       c: 'dist', g: '起火原因',
       items: [
-        L('det.causeList', '起火原因分布', ['detD']),
-        N('det.causeSum', '已查明原因', ['detD'], '起'),
-        N('det.caused', '待查原因', ['detD'], '起'),
-        B('ph.causePart', '起火原因整句', ['detD'])
+        L('cur.det.causeList', '起火原因分布', ['curDetail']),
+        N('cur.det.causeSum', '已查明原因', ['curDetail'], '起'),
+        N('cur.det.caused', '待查原因', ['curDetail'], '起'),
+        B('ph.cur.cause', '起火原因整句', ['curDetail'])
       ]
     },
 
     /* ══ 类型：六类条目 ══ */
     {
-      c: 'type', g: '六类起数',
+      c: 'type', g: '本期六类起数',
       items: [
-        N('ty.sum', '六类加总', ['dayB'], '起'),
-        N('ty.dwelling', '其中居住场所', ['dayB'], '起'),
-        N('ty.nums.0', '建构筑物', ['dayB'], '起'),
-        N('ty.nums.1', '室外设施设备', ['dayB'], '起'),
-        N('ty.nums.2', '露天场所', ['dayB'], '起'),
-        N('ty.nums.3', '户外植被', ['dayB'], '起'),
-        N('ty.nums.4', '交通工具', ['dayB'], '起'),
-        N('ty.nums.5', '垃圾及废弃物', ['dayB'], '起')
+        N('cur.ty.sum', '六类加总', ['curFire'], '起'),
+        N('cur.ty.dwelling', '其中居住场所', ['curFire'], '起'),
+        N('cur.ty.nums.0', '建构筑物', ['curFire'], '起'),
+        N('cur.ty.nums.1', '室外设施设备', ['curFire'], '起'),
+        N('cur.ty.nums.2', '露天场所', ['curFire'], '起'),
+        N('cur.ty.nums.3', '户外植被', ['curFire'], '起'),
+        N('cur.ty.nums.4', '交通工具', ['curFire'], '起'),
+        N('cur.ty.nums.5', '垃圾及废弃物', ['curFire'], '起')
       ]
     },
     {
-      c: 'type', g: '六类占比',
+      c: 'type', g: '本期六类占比',
       items: [
-        U('ty.units.0', '建构筑物占比', ['dayB']),
-        U('ty.units.1', '室外设施设备占比', ['dayB']),
-        U('ty.units.2', '露天场所占比', ['dayB']),
-        U('ty.units.3', '户外植被占比', ['dayB']),
-        U('ty.units.4', '交通工具占比', ['dayB']),
-        U('ty.units.5', '垃圾及废弃物占比', ['dayB'])
+        U('cur.ty.units.0', '建构筑物占比', ['curFire']),
+        U('cur.ty.units.1', '室外设施设备占比', ['curFire']),
+        U('cur.ty.units.2', '露天场所占比', ['curFire']),
+        U('cur.ty.units.3', '户外植被占比', ['curFire']),
+        U('cur.ty.units.4', '交通工具占比', ['curFire']),
+        U('cur.ty.units.5', '垃圾及废弃物占比', ['curFire'])
       ]
     },
     {
-      c: 'type', g: '整句',
+      c: 'type', g: '本期整句',
       items: [
         /* 只列非零项、建构筑物带"其中居住场所"、全零整句消失——
            这些判断在 phrases.js，模板拿到的是排好版的整句 */
-        B('ph.typeSeg', '火灾类型占比整句', ['dayB'])
+        B('ph.cur.type', '火灾类型占比整句', ['curFire'])
       ]
     },
 
     /* ══ 处置：业务车与指战员 ══ */
     {
-      c: 'force', g: '当日出动',
+      c: 'force', g: '本期出动',
       items: [
-        /* 处置统一取综合查询（记录查询）那一行：dayHf = 当日·一类，
-           lastHf = 去年同日·一类。报表 CD_01 只作兜底，不再声明为来源——
+        /* 处置统一取综合查询（记录查询）那一行：curHead = 本期·一类，
+           lastHead = 去年同期·一类。报表 CD_01 只作兜底，不再声明为来源——
            声明了就会去取那 9 段，而正文已经不用它。 */
-        N('yoy.curTruck', '出动消防车辆', ['dayHf'], '辆次'),
-        N('yoy.curPerson', '出动指战员', ['dayHf'], '人次'),
-        N('yoy.lastTruck', '去年同期出动车辆', ['lastHf'], '辆次')
+        N('cur.truck', '出动消防车辆', ['curHead'], '辆次'),
+        N('cur.person', '出动指战员', ['curHead'], '人次'),
+        N('last.truck', '去年同期出动车辆', ['lastHead'], '辆次')
       ]
     },
     {
       c: 'force', g: '今年以来',
       items: [
-        T('ytd.truckTotal', '今年以来出动车辆', ['ytdA']),
-        T('ytd.personTotal', '今年以来出动人次', ['ytdA'])
+        T('ytd.truck', '出动车辆', ['ytdAlarm']),
+        T('ytd.person', '出动人次', ['ytdAlarm'])
       ]
     },
 
     /* ══ 同比：变化幅度与措辞 ══
        单列一类，是因为公文里"同比"常常自成一句，而且它的边界措辞
-       （持平 / 今年未发生 / 去年为零无同比）需要整句成品，不属于单纯取数。 */
+       （持平 / 今年未发生 / 去年为零无同比）需要整句成品，不属于单纯取数。
+       `yoy` 只出现在**成品句的第二段**与少数派生字段里的合成名里：它是
+       "两个窗口比"，不是第三个窗口。 */
     {
       c: 'yoy', g: '警情同比',
       items: [
-        T('ytd.yoyQ', '接处警同比（原文）', ['ytdA']),
-        N('ph.yoyYear', '去年年份', [])
+        T('ytd.yoyQ', '接处警同比（原文）', ['ytdAlarm']),
+        N('ph.yoy.year', '去年年份', [])
       ]
     },
     {
-      c: 'yoy', g: '成灾同比',
+      c: 'yoy', g: '今年以来成灾同比',
       items: [
         /* 一句里带方向、幅度和边界，模板不该自己拼"方向 + 幅度 + %"——
-           拼出来的"下降100.00%"在清零时是病句 */
-        /* ytdLast：去年年初至今的有效数，只给这句当分母。
+           拼出来的"下降100.00%"在清零时是病句。
+           lastYtdFire：去年年初至今的有效数，只给这句当分母。
            写在字段层而不是"取了有效就顺手取"——模板删掉这句话时，
            那一个请求就不该发出去。 */
-        B('ph.yoyCSen', '成灾火灾同比整句', ['ytdB', 'ytdLast']),
-        /* 当日窗口那一份（2026-11-15）。「全市条目情况」里那个百分比原先错用了
+        B('ph.yoy.fire', '成灾火灾同比整句', ['ytdFire', 'lastYtdFire']),
+        T('ytd.yoyCdir', '同比方向', ['ytdFire']),
+        N('ytd.yoyC', '同比幅度（原文，下降为正）', ['ytdFire'], '%'),
+        B('ph.yoy.abs', '同比幅度（两位小数）', ['ytdFire'])
+      ]
+    },
+    {
+      c: 'yoy', g: '本期成灾同比',
+      items: [
+        /* 本期窗口那一份（2026-11-15）。「全市条目情况」里那个百分比原先错用了
            **处置**同比，可统计报告的条目段只有"条目起数下降X%"，没有处置同比。
            现在这一段取报表同一句：幅度 HZ_01[6]、方向读 templateContent。 */
-        B('yoy.dCyoyTxt', '当日起数同比措辞（成灾口径）', ['dayB']),
+        B('cur.yoyFireText', '成灾起数同比措辞（成灾口径）', ['curFire']),
         /* 「全市条目情况」里处置后面那个同比，口径是**全市总条目**
-           （2026-11-16 用户裁定），取 dayA 的 HZ_01[6]。与上面有效口径的
-           dCyoyTxt 不是一个数，两个都留着。 */
-        B('yoy.dCyoyAllTxt', '当日全部火灾起数同比措辞', ['dayA']),
-        T('yoy.dCyoyDir', '当日起数同比方向', ['dayB']),
-        /* 人数同比整句：设置页四个数字 + 那个「增加 / 减少」按钮，拼成
+           （2026-11-16 用户裁定），取 curAlarm 的 HZ_01[6]。与上面成灾口径的
+           yoyFireText 不是一个数，两个都留着。 */
+        B('cur.yoyAllFireText', '全部火灾起数同比措辞', ['curAlarm']),
+        T('cur.yoyFireDir', '起数同比方向', ['curFire']),
+        N('cur.yoyQ', '警情起数同比', ['curAlarm']),
+        N('cur.yoyC', '成灾火灾同比', ['curFire', 'lastReport'])
+      ]
+    },
+    {
+      c: 'yoy', g: '伤亡同比',
+      items: [
+        /* 人数同比整句：设置页那几个数字 + 那个「增加 / 减少」按钮，拼成
            「，伤人数同比减少3人（下降2.1%），亡人数同比增加1人」。
-           放在字段目录里是为了能在「插入」里找到它、也为了它跟模板同一个来源。 */
-        B('ph.casYoyX', '伤亡同比整句（设置页填数）', ['ytdB']),
-        B('ph.yoyCabs', '同比幅度（两位小数）', ['ytdB']),
-        T('ytd.yoyCdir', '同比方向', ['ytdB']),
-        N('ytd.yoyC', '同比幅度（原文，下降为正）', ['ytdB'], '%')
+           两种写法：默认带括号百分比；plain 用顿号、不带百分比（周报那种写法）。 */
+        B('ph.yoy.casualty', '伤亡同比整句（设置页填数）', ['curFire'], ['raw', 'plain'])
       ]
     },
     {
       c: 'yoy', g: '出动同比',
       items: [
-        T('yoy.truckYoyTxt', '出动同比措辞', ['dayHf', 'lastHf']),
-        T('yoy.coreYoyTxt', '中心城区同比措辞', ['detD', 'detL']),
-        N('yoy.lCoreN', '去年同期中心城区成灾', ['detL'], '起')
-      ]
-    },
-    {
-      /* 本周两个同比各走一条路，别把它们当同一个东西：
-           week.yoyQ 取平台 JQ_01 的方向列与幅度列，就是页面上「同比上升12.53%」；
-           week.yoyC **不用平台的同比列**——那一列的分母是补录后的去年数。
-                    改按「去年同周、补录前」自己算（cas-last.js 按天折算），
-                    走 weekLast 数据源；表里没有那一年就退回平台实数。 */
-      c: 'yoy', g: '本周同比',
-      items: [
-        T('week.yoyQ', '本周警情起数同比', ['dayA']),
-        T('week.yoyC', '本周成灾火灾同比', ['dayB', 'weekLast'])
+        T('cur.yoyTruckText', '出动同比措辞', ['curHead', 'lastHead']),
+        T('cur.yoyCoreText', '中心城区同比措辞', ['curDetail', 'lastDetail']),
+        N('last.nCore', '去年同期中心城区成灾', ['lastDetail'], '起')
       ]
     }
   ];
@@ -417,6 +407,8 @@
     if (!f) return [];
     /* 时间字段自己带写法清单（src 的键就是 mode） */
     if (f.src) return Object.keys(f.src).map(m => MODES[m]).filter(Boolean);
+    /* 字段自带写法清单（成品句那一类：同一句有"带括号"和"顿号"两种写法） */
+    if (Array.isArray(f.modes)) return f.modes.map(m => MODES[m]).filter(Boolean);
     switch (f.kind) {
       case 'num':
       case 'unit':
@@ -425,7 +417,7 @@
       case 'date':
         return [MODES.cnDay, MODES.cnFullDay, MODES.md];
       case 'list':
-        return [MODES.listCity, MODES.listCity5, MODES.listNames];
+        return [MODES.listCity, MODES.listCity5, MODES.listCityFull, MODES.listNames];
       default:
         return [MODES.raw];
     }
@@ -465,12 +457,14 @@
     const list = valueOf(c, f.k);
     if (!Array.isArray(list) || !list.length) return miss(f);
     const cut = mode === 'listCity5' ? list.slice(0, 5) : list;
-    /* 与 groupDesc 用同一个开关。以前这里是裸的 x.name（恒用全称），
-       而成品句走简称，于是同一段正文里「甲区13起」和「甲区1起」并存——
-       写的人以为设置没生效，实际是两条路径各读各的。 */
-    const shortOn = !(c && c.cfg && c.cfg.shortTown === false);
+    /* 简称是默认，没有"全称"开关（1.15.0）：公文里写的就是"渝北""两江"。
+       要全称就把这一处变量换成 listCityFull 写法——同一份稿子里两种可以并存，
+       开关只能二选一，而实际稿子常常在区县列举处要简称、在指某个区时要全称。
+       以前这里读 cfg.shortTown，成品句那边读同一个键，两条路径各读各的，
+       于是同一段正文里「甲区13起」和「甲区1起」并存过。 */
+    const full = mode === 'listCityFull';
     const txt = cut.map(x => {
-      const name = HT.shortTown(x.name, shortOn);
+      const name = full ? x.name : HT.shortTown(x.name, true);
       return mode === 'listNames' ? name : `${name}${x.n}起`;
     }).join('、');
     return (mode === 'listCity5' && list.length > 5) ? txt + '等' : txt;
@@ -519,14 +513,121 @@
    * prune 会在下次保存时把这些占位符当成"字段不存在"整段删掉——用户会少半句话。
    * 迁移只换键、不改字：值仍然是原来那串文字。
    */
+  /**
+   * 老字段键 → 新字段键 + 写法。
+   *
+   * （1.15.0）第一次全量改名：字段键的第一段从"日历词"换成**窗口族**——
+   * `day.*` / `week.*` 都是"本期"，`det.*` / `ty.*` 是本期里的主题，
+   * 所以一律收到 `cur.*` 下；时间字段收到 `win.*` 下；成品句按"本期描述 /
+   * 两窗比较"分成 `ph.cur.*` 与 `ph.yoy.*`。
+   *
+   * 这张表是**老配置的唯一活路**：用户模板里存的是老键，prune 会把不认识的键
+   * 当成失效项整段删掉——少一个键就是少半句话，而且保存之后找不回来。
+   * 所以每撤一个键、每改一个名，都必须在这里留一行。
+   */
   const FIELD_ALIAS = {
-    dayRange: { k: 'dayRange', mode: 'rangeFull' },
-    dayRangeDay: { k: 'dayRange', mode: 'rangeDay' },
-    dayRangeShort: { k: 'dayRange', mode: 'rangeShort' },
-    lastRange: { k: 'lastRange', mode: 'rangeFull' },
-    anchorText: { k: 'anchor', mode: 'pointCn' },
-    anchorClock: { k: 'anchor', mode: 'pointClock' },
-    anchorCnFull: { k: 'anchor', mode: 'pointCnFull' }
+    /* 时间 */
+    dayRange: { k: 'win.cur.range', mode: 'rangeFull' },
+    dayRangeDay: { k: 'win.cur.range', mode: 'rangeDay' },
+    dayRangeShort: { k: 'win.cur.range', mode: 'rangeShort' },
+    weekRange: { k: 'win.cur.range', mode: 'rangeFull' },
+    lastRange: { k: 'win.last.range', mode: 'rangeFull' },
+    anchor: { k: 'win.anchor.text', mode: 'pointCn' },
+    anchorText: { k: 'win.anchor.text', mode: 'pointCn' },
+    anchorClock: { k: 'win.anchor.text', mode: 'pointClock' },
+    anchorCnFull: { k: 'win.anchor.text', mode: 'pointCnFull' },
+    'W.DAY.s': { k: 'win.cur.s', mode: 'cnDay' },
+    'W.DAY.e': { k: 'win.cur.e', mode: 'cnDay' },
+    'W.LAST.s': { k: 'win.last.s', mode: 'cnDay' },
+
+    /* 本期（原来的 day.* 与 week.* 是同一个窗口的两种叫法） */
+    'day.T': { k: 'cur.T', mode: 'num' },
+    'day.F': { k: 'cur.F', mode: 'num' },
+    'day.C': { k: 'cur.C', mode: 'num' },
+    'day.N': { k: 'cur.N', mode: 'num' },
+    'week.T': { k: 'cur.T', mode: 'num' },
+    'week.F': { k: 'cur.F', mode: 'num' },
+    'week.Q': { k: 'cur.Q', mode: 'num' },
+    'week.O': { k: 'cur.O', mode: 'num' },
+    'week.C': { k: 'cur.C', mode: 'num' },
+    'week.N': { k: 'cur.N', mode: 'num' },
+    'week.uF': { k: 'cur.uF', mode: 'num' },
+    'week.uQ': { k: 'cur.uQ', mode: 'num' },
+    'week.uO': { k: 'cur.uO', mode: 'num' },
+    'week.uC': { k: 'cur.uC', mode: 'num' },
+    'week.uN': { k: 'cur.uN', mode: 'num' },
+    'week.yoyQ': { k: 'cur.yoyQ', mode: 'num' },
+    'week.yoyC': { k: 'cur.yoyC', mode: 'num' },
+    /* 本周伤亡以前走"平台本周值"，本次合并成一套：设置页填了就用填的 */
+    'week.hurt': { k: 'cur.hurtRaw', mode: 'num' },
+    'week.dead': { k: 'cur.deadRaw', mode: 'num' },
+    'cas.hurt': { k: 'cur.hurt', mode: 'num' },
+    'cas.dead': { k: 'cur.dead', mode: 'num' },
+
+    /* 明细与类型：本期里的两个主题 */
+    'det.nMajor': { k: 'cur.det.nMajor', mode: 'num' },
+    'det.nMinor': { k: 'cur.det.nMinor', mode: 'num' },
+    'det.majorList': { k: 'cur.det.majorList', mode: 'listCity5' },
+    'det.minorList': { k: 'cur.det.minorList', mode: 'listCity5' },
+    'det.townList': { k: 'cur.det.townList', mode: 'listCity5' },
+    'det.count': { k: 'cur.det.count', mode: 'num' },
+    'det.townSum': { k: 'cur.det.townSum', mode: 'num' },
+    'det.nCore': { k: 'cur.det.nCore', mode: 'num' },
+    'det.coreTownList': { k: 'cur.det.coreTownList', mode: 'listCity5' },
+    'det.nCoreMajor': { k: 'cur.det.nCoreMajor', mode: 'num' },
+    'det.nCoreMinor': { k: 'cur.det.nCoreMinor', mode: 'num' },
+    'det.coreMajorList': { k: 'cur.det.coreMajorList', mode: 'listCity5' },
+    'det.coreMinorList': { k: 'cur.det.coreMinorList', mode: 'listCity5' },
+    'det.causeList': { k: 'cur.det.causeList', mode: 'listCity5' },
+    'det.causeSum': { k: 'cur.det.causeSum', mode: 'num' },
+    'det.caused': { k: 'cur.det.caused', mode: 'num' },
+    'ty.sum': { k: 'cur.ty.sum', mode: 'num' },
+    'ty.dwelling': { k: 'cur.ty.dwelling', mode: 'num' },
+    'ty.nums.0': { k: 'cur.ty.nums.0', mode: 'num' },
+    'ty.nums.1': { k: 'cur.ty.nums.1', mode: 'num' },
+    'ty.nums.2': { k: 'cur.ty.nums.2', mode: 'num' },
+    'ty.nums.3': { k: 'cur.ty.nums.3', mode: 'num' },
+    'ty.nums.4': { k: 'cur.ty.nums.4', mode: 'num' },
+    'ty.nums.5': { k: 'cur.ty.nums.5', mode: 'num' },
+    'ty.units.0': { k: 'cur.ty.units.0', mode: 'num' },
+    'ty.units.1': { k: 'cur.ty.units.1', mode: 'num' },
+    'ty.units.2': { k: 'cur.ty.units.2', mode: 'num' },
+    'ty.units.3': { k: 'cur.ty.units.3', mode: 'num' },
+    'ty.units.4': { k: 'cur.ty.units.4', mode: 'num' },
+    'ty.units.5': { k: 'cur.ty.units.5', mode: 'num' },
+
+    /* 今年以来 */
+    'ytd.truckTotal': { k: 'ytd.truck', mode: 'raw' },
+    'ytd.personTotal': { k: 'ytd.person', mode: 'raw' },
+
+    /* 出动与同比 */
+    'yoy.curTruck': { k: 'cur.truck', mode: 'num' },
+    'yoy.curPerson': { k: 'cur.person', mode: 'num' },
+    'yoy.lastTruck': { k: 'last.truck', mode: 'num' },
+    'yoy.lCoreN': { k: 'last.nCore', mode: 'num' },
+    'yoy.dCyoyTxt': { k: 'cur.yoyFireText', mode: 'raw' },
+    'yoy.dCyoyDir': { k: 'cur.yoyFireDir', mode: 'raw' },
+    'yoy.dCyoyAllTxt': { k: 'cur.yoyAllFireText', mode: 'raw' },
+    'yoy.truckYoyTxt': { k: 'cur.yoyTruckText', mode: 'raw' },
+    'yoy.coreYoyTxt': { k: 'cur.yoyCoreText', mode: 'raw' },
+
+    /* 成品句：本期描述 → ph.cur.*；两窗比较 → ph.yoy.* */
+    'ph.pctN': { k: 'ph.ytd.pctN', mode: 'raw' },
+    'ph.casualty': { k: 'ph.cur.casualty', mode: 'raw' },
+    'ph.wkCasualty': { k: 'ph.cur.casualty', mode: 'raw' },
+    'ph.majorDesc': { k: 'ph.cur.major', mode: 'raw' },
+    'ph.minorDesc': { k: 'ph.cur.minor', mode: 'raw' },
+    'ph.townLeadDesc': { k: 'ph.cur.town', mode: 'raw' },
+    'ph.coreTownDesc': { k: 'ph.cur.coreTown', mode: 'raw' },
+    'ph.coreMajorDesc': { k: 'ph.cur.coreMajor', mode: 'raw' },
+    'ph.coreMinorDesc': { k: 'ph.cur.coreMinor', mode: 'raw' },
+    'ph.causePart': { k: 'ph.cur.cause', mode: 'raw' },
+    'ph.typeSeg': { k: 'ph.cur.type', mode: 'raw' },
+    'ph.yoyCSen': { k: 'ph.yoy.fire', mode: 'raw' },
+    'ph.casYoyX': { k: 'ph.yoy.casualty', mode: 'raw' },
+    'ph.wkCasYoy': { k: 'ph.yoy.casualty', mode: 'plain' },
+    'ph.yoyCabs': { k: 'ph.yoy.abs', mode: 'raw' },
+    'ph.yoyYear': { k: 'ph.yoy.year', mode: 'num' }
   };
 
   /**
@@ -542,6 +643,52 @@
     'day.C2': '这个字段已经合并进 day.C（成灾起数）',
     'ph.yoyC': '成灾火灾同比整句已改成 yoyCSen（数字留 x 手填）'
   };
+
+  /**
+   * 窗口族（1.15.0）。字段键的第一段必然是这里的一个键——
+   * 一个族一个意思，见字段目录顶上的那段说明。
+   *
+   * `yoy` 不是窗口，是"两个窗口比"：`ph.yoy.*` 那种整句里同时有本期与去年同期。
+   * `win` 也不是窗口，是时间文案（起止、基准时刻），它不取数。
+   */
+  const SCOPES = [
+    { k: 'cur', cn: '本期' },
+    { k: 'ytd', cn: '今年以来' },
+    { k: 'last', cn: '去年同期' },
+    { k: 'lastYtd', cn: '去年以来' },
+    { k: 'yoy', cn: '同比' },
+    { k: 'win', cn: '时段' }
+  ];
+  const SCOPE_CN = SCOPES.reduce((m, s) => { m[s.k] = s.cn; return m; }, Object.create(null));
+
+  /** 这个字段取自哪个窗口 */
+  function scopeOf(k) {
+    const seg = String(k || '').split('.');
+    if (seg[0] === 'ph') {
+      if (seg[1] === 'ytd') return 'ytd';
+      return seg[1] === 'yoy' ? 'yoy' : 'cur';
+    }
+    return seg[0] || 'cur';
+  }
+
+  /** 一个数据源属于哪个窗口。取数表（report.js）与段摘要共用这一张表，
+   *  免得"面板说本期、实际取的是今年以来"这种两处各说一套的事再发生。 */
+  const SOURCE_WIN = {
+    curAlarm: 'cur', curFire: 'cur', curHead: 'cur', curDetail: 'cur',
+    ytdAlarm: 'ytd', ytdFire: 'ytd', ytdHead: 'ytd',
+    lastHead: 'last', lastDetail: 'last', lastReport: 'last', lastYtdFire: 'lastYtd'
+  };
+  const WIN_ORDER = ['cur', 'ytd', 'last', 'lastYtd'];
+
+  /** 一组数据源 → 「本期 · 今年以来」这种说法（段卡片上那一行只读摘要）。
+   *  按窗口族的固定顺序排，不按模板里的出现顺序——同一份稿子里两段
+   *  用同样的窗口，摘要就该长得一样。 */
+  function winSummary(needs) {
+    const has = Object.create(null);
+    (needs || []).forEach(s => { const w = SOURCE_WIN[s]; if (w) has[w] = 1; });
+    const list = WIN_ORDER.filter(w => has[w]).map(w => SCOPE_CN[w]);
+    return list.length ? list.join(' · ') : '不取数';
+  }
 
   /** 某个大类下的组（只画自己那一类的，数据里不会出现时间） */
   function groupsOf(c) {
@@ -579,7 +726,8 @@
 
   Object.assign(HT, {
     FIELD_GROUPS: GROUPS, FIELD_INDEX: INDEX, FIELD_MODES: MODES, FIELD_ALIAS, RETIRED,
-    INS_CATS: CATS, modesOf, renderField, needsOfField, valueOf, groupsOf, catOf, defaultOf
+    INS_CATS: CATS, modesOf, renderField, needsOfField, valueOf, groupsOf, catOf, defaultOf,
+    SCOPES, SCOPE_CN, SOURCE_WIN, scopeOf, winSummary
   });
 })(typeof window !== 'undefined' ? window : globalThis);
 
