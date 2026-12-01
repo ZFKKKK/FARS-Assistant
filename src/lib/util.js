@@ -101,12 +101,34 @@
     return base;
   }
 
+  /**
+   * 千分比换算（0.01% 为单位的整数）：n ÷ d × 10000，四舍五入。
+   *
+   * 以前这个算式在 report.js / checks.js 里内联了五处，写法各自为政：
+   * 有的调用方记得判分母、有的靠外层 if 挡、还有一处（C 缺失）被
+   * `Math.round(null / T * 10000)` 静默强转成 0，写出过「成灾占比 0.00%」
+   * 的假数（2026-12-01 修）。收进一个函数，缺谁、分母为零，一律出 null——
+   * 调用方拿到 null 走「未取到」，不产出看着正常的错数。
+   *
+   * 注意**不夹 0、不拦负号**：占比的符号是有信息量的（万一上游取数错了，
+   * 「-451.00%」摆在眼前比夹成 0 假装没事强，见 report.js 的 uN/uC 注释）。
+   *
+   * @param {number|null} n 分子（原始计数）
+   * @param {number|null} d 分母（原始计数）
+   * @returns {number|null} 0.01% 为单位的整数；分母为零或任一端不是有限数时 null
+   */
+  function ratio10k(n, d) {
+    if (typeof n !== 'number' || !isFinite(n)) return null;
+    if (typeof d !== 'number' || !isFinite(d) || d === 0) return null;
+    return Math.round(n / d * 10000);
+  }
+
   /** 单位数 → '18.43' */
   const fmtUnit = u => (u / 100).toFixed(2);
 
   const sum = arr => arr.reduce((a, b) => a + b, 0);
 
-  Object.assign(HT, { num, r2, pct, group, allocUnits, fmtUnit, sum });
+  Object.assign(HT, { num, r2, pct, group, allocUnits, ratio10k, fmtUnit, sum });
 })(typeof window !== 'undefined' ? window : globalThis);
 
 /**

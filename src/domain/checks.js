@@ -556,7 +556,7 @@
       if (d.C) {
         const off = ty.defs.map((x, i) => ({
           name: x[0], n: ty.nums[i], got: ty.units[i],
-          want: Math.round(ty.nums[i] / d.C * 10000)
+          want: HT.ratio10k(ty.nums[i], d.C)
         })).filter(x => x.n > 0 && Math.abs(x.got - x.want) > 5);
         ck('ty.base', '六类占比以成灾为分母', off.length === 0,
           off.length ? off.map(x => `${x.name} ${u(x.got)}%／按成灾应为 ${u(x.want)}%`).join('、')
