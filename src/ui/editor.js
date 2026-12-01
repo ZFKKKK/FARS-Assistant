@@ -97,6 +97,9 @@
             <button class="st-sw" type="button" role="switch" aria-checked="${t.on ? 'true' : 'false'}"
                     data-act="tplOn"><i></i></button>
             <input class="st-tin" type="text" value="${esc(t.title)}" maxlength="30" data-act="tplTitle" aria-label="段落标题">
+            <select class="st-tsel" data-act="tplPeriod" aria-label="本段时间（取数粒度）">${(HT.PERIODS || []).map(p =>
+          `<option value="${esc(p.k)}"${(t.period || 'day') === p.k ? ' selected' : ''}>${esc(p.win)}</option>`
+        ).join('')}</select>
             <span class="st-sum">${esc(sum)}</span>
             <span class="st-ops">
               <button type="button" data-act="edit">${ed ? '完成' : '编辑'}</button>
@@ -105,12 +108,16 @@
               <button type="button" data-act="del" aria-label="删除这一段"${list.length <= 1 ? ' disabled' : ''}>${HT.ICON.trash}</button>
             </span>
           </div>
-          ${winLine(t.text)}
+          ${winLine(t.text, t.period)}
           ${ed ? `<div class="st-ed">
-            <div class="st-tools">${(HT.INS_CATS || []).map(x =>
-          `<button type="button" data-cat-ins="${esc(x.c)}"
-                       title="插入${esc(x.label)}类默认项">${esc(x.label)}</button>`
-        ).join('')}</div>
+            <div class="st-tools">${(HT.INS_CATS || []).map(x => {
+          /* 按钮标题带上默认项名：七颗字只有一个字的类名，
+             悬停才知道"点下去落到正文里的是哪一个变量"。 */
+          const d = HT.defaultOf ? HT.defaultOf(x.c) : null;
+          const f = d && HT.FIELD_INDEX ? HT.FIELD_INDEX[d.k] : null;
+          return `<button type="button" data-cat-ins="${esc(x.c)}"
+                       title="插入${esc(x.label)}类默认项${f ? '：' + esc(f.label) : ''}">${esc(x.label)}</button>`;
+        }).join('')}</div>
             <div class="st-ce" contenteditable="true" spellcheck="false"
                  role="textbox" aria-multiline="true" aria-label="模板正文">${toEditor(t.text)}</div>
           </div>` : ''}
@@ -134,11 +141,13 @@
      *  代价是这样一来"这一段到底取哪几段数"在界面上看不见，只能读正文去猜。
      *  这一行就是把那个推断结果摆出来：`HT.needs` 汇总占位符要的数据源，
      *  `HT.winSummary` 按窗口族的固定顺序说成「本期 · 今年以来」。
+     *  （1.16.0）"本期"补上实际长度：时间归模板，摘要里写成「本期（本周）」，
+     *  与旁边那颗「本段时间」选择器对得上。
      *  它跟着正文变（syncCnt 里一起刷），但不接受编辑——它不是配置，
      *  而是"你写的这段字需要什么"的结论。 */
-    function winLine(text) {
+    function winLine(text, period) {
       let s = '';
-      try { s = HT.winSummary(HT.needs(text)); } catch (e) { s = ''; }
+      try { s = HT.winSummary(HT.needs(text), period); } catch (e) { s = ''; }
       return '<div class="st-tpl-w"><span class="st-wk">本段取数窗口</span>' +
         '<b>' + esc(s || '不取数') + '</b></div>';
     }
@@ -157,7 +166,8 @@
       const win = row && row.querySelector('.st-tpl-w b');
       if (win) {
         let s = '';
-        try { s = HT.winSummary(HT.needs(text)); } catch (e) { s = ''; }
+        const i = Number(row.dataset.i);
+        try { s = HT.winSummary(HT.needs(text), list[i] && list[i].period); } catch (e) { s = ''; }
         win.textContent = s || '不取数';
       }
     }
@@ -274,11 +284,19 @@
      *  顺手修掉一处（0.25.0）：这段说明原来写在模板字符串**里面**，用 CSS 那种
      *  块注释包着，浏览器不认，于是整段中文原样显示在浮层底部——0.19 起就这样。 */
     function cascadeBody() {
+      /* 「本期」跟随本段时间：时间归模板（1.16.0）之后，这一句是
+         级联里唯一能看见 cur 族口径的地方——不写，用的人会把
+         「本期时段」当成跟随页签的窗。 */
+      const per = editing >= 0 && list[editing] ? list[editing].period : '';
+      const m = per && HT.periodMeta ? HT.periodMeta(per) : null;
+      const hint = m && m.win
+        ? `<div class="st-pop-g">「本期」按这段的「本段时间」取（当前：${esc(m.win)}）；要改在卡片上选</div>` : '';
       return `<div class="st-cas">
         <select class="st-sel" data-c="g" aria-label="分组"></select>
         <select class="st-sel" data-c="k" aria-label="指标"></select>
         <select class="st-sel" data-c="v" aria-label="写法" hidden></select>
       </div>
+      ${hint}
       <div class="st-cas-foot"><span class="st-sp"></span>
         <button class="st-btn st-primary" type="button" data-act="casIns">替换</button></div>`;
     }
@@ -397,6 +415,7 @@
       list.push({
         id: 't' + Date.now().toString(36),
         title: '第' + (list.length + 1) + '段',
+        period: 'day',
         on: true,
         text: ''
       });
@@ -638,6 +657,24 @@
       });
       r.insertNode(frag);
       syncCnt(ce);
+    });
+
+    box.addEventListener('change', e => {
+      const t = e.target;
+      if (!t.matches || !t.matches('[data-act="tplPeriod"]')) return;
+      const row = t.closest('.st-tpl');
+      const i = row ? Number(row.dataset.i) : -1;
+      if (i < 0 || !list[i] || !(HT.isPeriod && HT.isPeriod(t.value))) return;
+      flush();
+      list[i].period = t.value;
+      /* 窗口摘要跟着换：本段时间变了，「本期（本周）」要说成新的那一档 */
+      const win = row.querySelector('.st-tpl-w b');
+      if (win) {
+        let s = '';
+        try { s = HT.winSummary(HT.needs(list[i].text), list[i].period); } catch (e2) { s = ''; }
+        win.textContent = s || '不取数';
+      }
+      if (o.onChange) o.onChange();
     });
 
     /* 浮层里属于编辑器的部分：页签、三级级联、「替换」、整段成文列表 */

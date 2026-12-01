@@ -178,7 +178,7 @@
    */
   const DEFAULT_TEMPLATES = [
     {
-      id: 't-brief', title: '每日警情数据', on: true,
+      id: 't-brief', title: '每日警情数据', on: true, period: 'day',
       text: '警情信息：截至{{f:win.cur.e|cnDay}}{{f:win.anchor.text|pointCn}}，全市消防救援队伍共接处警{{f:ytd.T|num}}起' +
         '（其中火灾扑救{{f:ytd.F|num}}起，占比{{f:ytd.uF|num}}%，其中成灾火灾{{f:ytd.C|num}}起，占比{{f:ytd.uC|num}}%，' +
         '无损火警{{f:ytd.N|num}}起，占比{{f:ytd.uN|num}}%；抢险救援{{f:ytd.Q|num}}起，占比{{f:ytd.uQ|num}}%，' +
@@ -196,12 +196,12 @@
         '中心城区共发生成灾火灾{{f:cur.det.nCore|num}}起{{f:ph.cur.coreTown|raw}}。'
     },
     {
-      id: 't-day', title: '每日一句', on: true,
+      id: 't-day', title: '每日一句', on: true, period: 'day',
       text: '{{f:win.cur.range|rangeFull}}，全市共发生成灾火灾{{f:cur.C|num}}起' +
         '{{f:ph.cur.town|raw}}{{f:ph.cur.cause|raw}}。'
     },
     {
-      id: 't-detail', title: '全市火灾情况', on: true,
+      id: 't-detail', title: '全市火灾情况', on: true, period: 'day',
       /* 段首的日期就是这个日期标签，写法由标签决定（点标签能改），不必回设置页。
          默认写全「2026年11月14日」：统计报告「条目整体概况」那一句就是全写，
          稿子与平台逐字对得上，核稿时不用在脑子里换算。不要日期就把标签删掉。 */
@@ -226,7 +226,7 @@
         '市委、市政府等敏感单位周边今日未发生火灾事故。'
     },
     {
-      id: 't-ytd', title: '每日主官数据', on: true,
+      id: 't-ytd', title: '每日主官数据', on: true, period: 'day',
       text: '今年以来，全市消防救援队伍共接处警{{f:ytd.T|num}}起【其中火灾扑救{{f:ytd.F|num}}起，' +
         '占比{{f:ytd.uF|num}}%；抢险救援{{f:ytd.Q|num}}起，占比{{f:ytd.uQ|num}}%；' +
         '社会救助{{f:ytd.S|num}}起，占比{{f:ytd.uS|num}}%；安保勤务{{f:ytd.A|num}}起，占比{{f:ytd.uA|num}}%；' +
@@ -249,7 +249,7 @@
    */
   const DEFAULT_WEEK_TEMPLATES = [
     {
-      id: 'w-week', title: '本周警情数据', on: true,
+      id: 'w-week', title: '本周警情数据', on: true, period: 'week',
       text: '▲本周警情数据（{{f:win.cur.range|rangeFull}}），全市消防救援队伍共接处警{{f:cur.T|num}}起' +
         '（火灾扑救{{f:cur.F|num}}起，占比{{f:cur.uF|num}}%，其中成灾火灾{{f:cur.C|num}}起，' +
         '占比{{f:cur.uC|num}}%，无损火警{{f:cur.N|num}}起，占比{{f:cur.uN|num}}%；' +
@@ -259,7 +259,7 @@
         '{{f:ph.yoy.casualty|raw}}。'
     },
     {
-      id: 'w-ytd', title: '本年警情数据', on: true,
+      id: 'w-ytd', title: '本年警情数据', on: true, period: 'week',
       text: '▲本年警情数据。截至{{f:win.cur.e|cnDay}}{{f:win.anchor.text|pointCn}}，全市消防救援队伍共接处警{{f:ytd.T|num}}起' +
         '（其中火灾扑救{{f:ytd.F|num}}起，占比{{f:ytd.uF|num}}%，其中成灾火灾{{f:ytd.C|num}}起，' +
         '占比{{f:ytd.uC|num}}%，无损火警{{f:ytd.N|num}}起，占比{{f:ytd.uN|num}}%；' +
@@ -273,9 +273,9 @@
   /* ── 文字模板库（1.14.0）────────────────────────────────────
      一层是"字怎么写"，一层是"这一期用哪几段"——两件事在两页里各管各的：
 
-       文字模板  单段文字（{id, title, on, text}）——编辑器里那张卡片，
+       文字模板  单段文字（{id, title, period, on, text}）——编辑器里那张卡片，
                  开关 / 编辑 / 增删都在「文字模板」页
-       简报组合  一个名字 + 一个周期（日 / 周）+ **一串模板 id**（有序），
+       简报组合  一个名字 + 一个主周期 + **一串模板 id**（有序），
                  组合 / 排序 / 加减在「简报组合」页
 
      两页而不是一页（1.14.0 拆开）：原来一张卡片同时长在组合里，想改一句话
@@ -288,11 +288,22 @@
      那四条，周报引用全部六条。这是"文字只写一遍"的前提，代价是改一条会同时
      改到所有用到它的组合——这正是集中管理要的效果，不是副作用。
 
-     周期放在组合上（而不是模板上）：一个组合从头到尾按一种窗口取数，
-     周报要报当日，就把当日那几段**接进周组合**——它在周窗口下取数，
-     W.cur 仍然是条件时间那一天。 */
+     **时间归模板，不归组合（1.16.0）**：同一段文字接进几份组合，
+     取的就是同一段数——"这段话按什么窗口取数"是模板自己的属性（period），
+     在编辑器那张卡片上直接选（当日 / 本周 / 本月 / 本季 / 本年）。
+     以前周期放在组合上，同一段接进日、周两个组合会各取各的窗，
+     出处不同结果不同，核稿时对不上账。
+
+     组合的 period 降级为**主周期**，只管两件导航上的事：标题栏页签的归属、
+     新接段落的默认周期建议——不再改写任何一段的取数口径。周组合接当日段，
+     那几段就真的取当日，与它在日报里长得一模一样。
+
+     **老配置迁移**：模板没写过 period 时按"引用它的组合"反推——
+     只有唯一周期就取它；被日、周两个组合同时引用的，固定为当日
+     （日组合排在前面，出厂那四段当日文字的意图本来就是"报当日"）。
+     推不出（没人引用）回落 day。 */
   const DEFAULT_LIB = DEFAULT_TEMPLATES.concat(DEFAULT_WEEK_TEMPLATES)
-    .map(t => ({ id: t.id, title: t.title, on: t.on, text: t.text }));
+    .map(t => ({ id: t.id, title: t.title, period: t.period, on: t.on, text: t.text }));
 
   const DEFAULT_COMBOS = [
     { id: 'c-day', name: '日常简报', period: 'day', ids: DEFAULT_TEMPLATES.map(t => t.id) },
@@ -802,12 +813,15 @@
     const out = [];
     const seen = Object.create(null);
     (Array.isArray(list) ? list : []).forEach(c => {
+      /* 老配置的段落嵌在组合里，组合自带周期——抽进库时顺手带上：
+         这就是这些段在旧口径下的取数粒度，迁移后不得变。 */
+      const per = isPeriod(c && c.period) ? String(c.period) : 'day';
       ((c && Array.isArray(c.tpls)) ? c.tpls : []).forEach(t => {
         if (!t || typeof t !== 'object') return;
         const id = String(t.id || '');
         if (!id || seen[id] || out.length >= MAX_LIB) return;
         seen[id] = 1;
-        out.push({ id, title: t.title, on: t.on, text: t.text });
+        out.push({ id, title: t.title, period: t.period || per, on: t.on, text: t.text });
       });
     });
     return out;
@@ -815,8 +829,12 @@
 
   /** 库归一化：认不出的项丢掉、id 去重、占位符迁移、标题别名。
    *  与 normTemplates 的差别只有两处：没有"按位置回落出厂"（库是混合的，
-   *  第 i 条不对应任何固定的出厂模板），以及上限是 MAX_LIB。 */
-  const normLib = (raw, up) => {
+   *  第 i 条不对应任何固定的出厂模板），以及上限是 MAX_LIB。
+   *
+   *  第三参 byId 是"模板 id → 引用它的组合周期"的推断表（1.16.0 迁移用）：
+   *  模板没写 period 时按它反推，推不出回落 day。规则见 DEFAULT_LIB 上方
+   *  那段设计说明——唯一周期取之，多周期取日（出厂意图本来就是报当日）。 */
+  const normLib = (raw, up, byId) => {
     const list = Array.isArray(raw) ? raw : [];
     const out = [];
     const seen = Object.create(null);
@@ -829,7 +847,13 @@
       const src = typeof t.text === 'string' ? t.text : blocksToText(t.blocks);
       const text = migrateTokens((up && upgradeSegOnly(src)) || String(src == null ? '' : src).slice(0, 4000));
       const title0 = String(t.title == null ? '' : t.title).trim().slice(0, 30) || ('第' + (i + 1) + '段');
-      out.push({ id, title: TITLE_ALIAS[title0] || title0, on: t.on !== false, text });
+      /* 时间归模板（1.16.0）：显式写的认一下；没写的按引用它的组合反推；
+         再推不出（没人引用的新段）回落当日——最保守的一档，
+         24 小时窗口至少不会把"本月"的数写成"当日"。 */
+      const per0 = String(t.period == null ? '' : t.period);
+      const period = isPeriod(per0) ? per0
+        : (isPeriod(byId && byId[id]) ? byId[id] : 'day');
+      out.push({ id, title: TITLE_ALIAS[title0] || title0, period, on: t.on !== false, text });
     });
     if (!out.length) return DEFAULT_LIB.map(t => Object.assign({}, t));
     /* 一条都不开等于没有产出，强制留第一条（与 normTemplates 同一条兜底） */
@@ -1005,7 +1029,23 @@
     const rawCombos = (c && Array.isArray(c.combos) && c.combos.length)
       ? c.combos : combosFromLegacy(c);
     const rawLib = (c && Array.isArray(c.tpls) && c.tpls.length) ? c.tpls : null;
-    cfg.tpls = normLib(rawLib || libFromCombos(rawCombos), tplUpgrade);
+    /* 时间归模板的迁移推断表（1.16.0）：模板 id → 引用它的组合周期（去重）。
+       只服务"模板没写 period"的那一次升级；写过的以模板自己为准。 */
+    const byId = Object.create(null);
+    (Array.isArray(rawCombos) ? rawCombos : []).forEach(cc => {
+      if (!cc || !isPeriod(cc.period)) return;
+      const ids = (Array.isArray(cc.ids) ? cc.ids : [])
+        .concat((Array.isArray(cc.tpls) ? cc.tpls : []).map(t => t && t.id));
+      ids.forEach(id => {
+        if (!id) return;
+        const arr = byId[id] || (byId[id] = []);
+        if (arr.indexOf(cc.period) < 0) arr.push(cc.period);
+      });
+    });
+    Object.keys(byId).forEach(id => {
+      byId[id] = byId[id].indexOf('day') >= 0 ? 'day' : byId[id][0];
+    });
+    cfg.tpls = normLib(rawLib || libFromCombos(rawCombos), tplUpgrade, byId);
     cfg.combos = normCombos(rawCombos, cfg.tpls);
     cfg.pick = normPick(c && c.pick, cfg.combos);
     /* 老键全删：留着会被下次 saveCfg 原样写回去，然后某天又被读出来用一遍。

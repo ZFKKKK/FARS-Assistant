@@ -326,6 +326,10 @@
         i,
         key: t.id,
         label: t.title,
+        /* 本段的取数粒度（1.16.0）：时间归模板。取数计划按它分组——
+           同一份组合里既有当日段又有本周段时，两组各取各的窗。
+           认不出回落 day，与 normLib 的兜底一致。 */
+        period: (HT.isPeriod && HT.isPeriod(t.period)) ? String(t.period) : 'day',
         needs: HT.needs(text),
         render(c) {
           return HT.render(text, c);

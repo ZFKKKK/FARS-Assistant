@@ -795,26 +795,27 @@
       return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4);
     }
 
-    /** 把编辑器里这份库抄回内存（不落盘） */
+    /** 把编辑器里这份库抄回内存（不落盘）。
+     *  period 必须带上（1.16.0）：时间归模板，丢了它保存一次就全部回落当日。 */
     function libStash() {
       if (!ed) return;
       lib = ed.value().map(t => ({
-        id: t.id, title: t.title, on: t.on, text: String(t.text || '')
+        id: t.id, title: t.title, period: t.period, on: t.on, text: String(t.text || '')
       }));
     }
 
-    /* ── 组合的周期（1.15.0）────────────────────────────────
-       周期是这份组合**自己的属性**：它决定这一份按哪种窗口取数
-       （日 24 小时 / 周一起 / 本月 1 日 / 本季首月 / 本年 1 月 1 日）。
+    /* ── 组合的主周期（1.16.0 改语义）──────────────────
+       取数口径已归模板（每段自己的 period）；组合的这个值只是**主周期**：
+       决定它挂在标题栏哪个页签下、导出说明按哪个窗口写。
        所以它挂在组合行末那颗小字上，点了开一个浮层挑——
-       不再是一页顶上那颗"日 / 周切换"（那是"看哪一叠"，用户明确不要了）。
+       改它不再改任何一段的取数窗口，想改窗去「文字模板」页那张卡片。
        挑完立刻重画列表：那颗小字就是唯一的状态显示。 */
     function openComboPer(anchor) {
       const cid = anchor.getAttribute('data-cid');
       const c = comboOf(cid);
       if (!c) return;
       openPop(anchor,
-        '<div class="st-pop-g">这一份按哪种窗口取数</div>' +
+        '<div class="st-pop-g">这份组合挂在哪个页签下（不改取数窗口）</div>' +
         (HT.PERIODS || []).map(p =>
           '<button class="st-pop-i is-per' + (p.k === c.period ? ' is-on' : '') + '"' +
           ' type="button" data-act="comboPerSet" data-cid="' + esc(c.id) + '"' +
@@ -823,7 +824,7 @@
         false);
     }
 
-    /** 改周期：只动这一份。cfg.period 不跟着变——那是"这一期出哪一份"，归标题栏 */
+    /** 改主周期：只动这一份的页签归属。各段的取数窗口归模板管，这里不碰。 */
     function comboPerSet(anchor) {
       const c = comboOf(anchor.getAttribute('data-cid'));
       const p = anchor.getAttribute('data-p');
@@ -831,7 +832,8 @@
       c.period = p;
       renderPlan();
       renderPick();
-      msg('「' + c.name + '」改成按' + (HT.periodMeta(p).win || '本期') + '取数，记得保存');
+      msg('「' + c.name + '」主周期改成' + (HT.periodMeta(p).win || '本期') +
+        '（只改页签归属；各段窗口在「文字模板」页改），记得保存');
     }
 
     /** 组合列表：全部组合，当前编的那份高亮。
@@ -883,10 +885,16 @@
       const rows = ids.map((id, i) => {
         const t = libOf(id);
         const off = !t || t.on === false;
+        /* 每行标出这段自己的取数粒度（1.16.0）：时间归模板，同一份组合里
+           当日段与本周段并存是正常状态——不标出来，"为什么这句是本周那句是当日"
+           就得去猜。认不出回落「当日」，与 normLib 的兜底一致。 */
+        const perCn = (t && HT.periodMeta && HT.isPeriod(t.period))
+          ? HT.periodMeta(t.period).win : '当日';
         return '<li class="st-pitem' + (off ? ' is-off' : '') + '" data-tid="' + esc(id) + '">' +
           '<span class="st-pick">' +
           '<span class="st-pn">' + (i + 1) + '</span>' +
           '<span class="st-pname">' + esc(t ? t.title : '（库中已没有这一段）') + '</span>' +
+          '<span class="st-pmeta">' + esc(perCn) + '</span>' +
           (off ? '<span class="st-pmeta">已停用</span>' : '') +
           '</span>' +
           '<span class="st-pacts">' +
@@ -1052,7 +1060,7 @@
         /* 文字模板库：一段一段的文字本身，日 / 周共用这一份。
            不截断（见 editor.js 里 flush 的注释）：超长的段落由下面的 tooLong 拦下来，
            让用户自己删，而不是替他剪一刀然后假装保存成功。 */
-        tpls: lib.map(t => ({ id: t.id, title: t.title, on: t.on, text: String(t.text || '') })),
+        tpls: lib.map(t => ({ id: t.id, title: t.title, period: t.period, on: t.on, text: String(t.text || '') })),
         /* 组合只存"接哪几段、谁在前"——正文在 tpls 里，这里存 id（1.14.0） */
         combos: combos.map(cb => ({
           id: cb.id,

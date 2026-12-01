@@ -3273,6 +3273,22 @@
 }
 .st-tin:hover { background: var(--ht-bg-2); }
 .st-tin:focus { background: var(--ht-bg-0); outline: 2px solid rgb(var(--ht-brand-rgb) / .4); outline-offset: -1px; }
+/* 卡片上那颗「本段时间」（1.16.0）：取数粒度归模板，在这颗上选。
+   高度与标题 input 对齐（同一行不放两档高度），底色比标题亮一档——
+   它是个真控件、点开有五个选项，不能让读的人把它当成一段死文字。 */
+.st-tsel {
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 0 var(--ht-s2);
+  border: 0;
+  border-radius: var(--ht-r-sm);
+  background: var(--ht-bg-2);
+  color: var(--ht-ink-2);
+  font: var(--ht-w-med) var(--ht-t1)/1 var(--ht-font);
+  cursor: pointer;
+}
+.st-tsel:hover { background: var(--ht-bg-3); }
+.st-tsel:focus { outline: 2px solid rgb(var(--ht-brand-rgb) / .4); outline-offset: -1px; }
 .st-sum { flex: 0 0 auto; font-size: var(--ht-t1); color: var(--ht-ink-4); white-space: nowrap; }
 /* 段卡片上那行只读的「本段取数窗口：本期 · 今年以来」（1.15.0）。
    取数窗口挂在**变量**上（同一段里可以有"本期"和"今年以来"两句话），

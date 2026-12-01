@@ -687,11 +687,21 @@
 
   /** 一组数据源 → 「本期 · 今年以来」这种说法（段卡片上那一行只读摘要）。
    *  按窗口族的固定顺序排，不按模板里的出现顺序——同一份稿子里两段
-   *  用同样的窗口，摘要就该长得一样。 */
-  function winSummary(needs) {
+   *  用同样的窗口，摘要就该长得一样。
+   *
+   *  第二参（1.16.0）给"本期"补上实际长度：时间归模板之后，同是"本期"，
+   *  当日段与本周段各说各的窗，摘要里不写清楚（本期（本周）），
+   *  两段并排时读的人就得自己去猜哪句是哪套数。 */
+  function winSummary(needs, period) {
     const has = Object.create(null);
     (needs || []).forEach(s => { const w = SOURCE_WIN[s]; if (w) has[w] = 1; });
-    const list = WIN_ORDER.filter(w => has[w]).map(w => SCOPE_CN[w]);
+    const curCn = (() => {
+      if (!period || !HT.periodMeta) return SCOPE_CN.cur;
+      const m = HT.periodMeta(period);
+      return m && m.win && m.win !== '本期' ? '本期（' + m.win + '）' : SCOPE_CN.cur;
+    })();
+    const list = WIN_ORDER.filter(w => has[w])
+      .map(w => (w === 'cur' ? curCn : SCOPE_CN[w]));
     return list.length ? list.join(' · ') : '不取数';
   }
 

@@ -668,27 +668,28 @@
    *                    repaint:Function}>} repaint(cfg, win) 用同一批数重新成文
    */
   /**
-   * 跑**一套**模板：一种周期、一个窗口、一份数据。
+   * 跑**一个组合**：组合只回答"这一期接哪几段、谁在前"，取数按
+   * **模板自带的周期**分组——每组一种窗口、一套数据、一次校验（1.16.0）。
    *
-   * （1.13.0）一个组合一次出稿：组合自带周期，所以这里只需要一种窗口。
-   * 「周报也报当日」是**周组合自己**带着那几段，不再靠"周方案接日套件"。
+   * （1.16.0 起）「周报也报当日」是字面意义：周组合里接的当日段真的取当日，
+   * 与它在日报里一字不差。以前是"接进哪个组合就按哪个组合的窗口取"，
+   * 同一段文字换个组合就换一套数，出处与结果对不上（2026-12-01 用户裁定改掉）。
    *
    * @param {object} opts  run 的入参（now / onProgress / …）
-   * @param {object} combo 这一期是哪个组合：{id, name, period, tpls}
-   * @param {object} base  normalize 过的配置（period 已由 run 定成主周期）
+   * @param {object} combo 这一期是哪个组合：{id, name, period, tpls}。
+   *                       period 现在只是**主周期**：管页签归属、导出命名与
+   *                       报表互校的基准日，不再改写任何一段的取数口径。
+   * @param {object} base  normalize 过的配置
    */
   async function runOne(opts, combo, base) {
     const o = opts || {};
     const now = o.now || new Date();
-    /* 周期跟着**组合**走：每个组合从头到尾按一种窗口取数，
-       改成"段落各带周期"会让同一份稿子里出现两种口径的日期说法。 */
-    /* 周期跟着**组合**走：每份组合自带粒度（日 / 周 / 月 / 季 / 年），
-       改成"段落各带周期"会让同一份稿子里出现两种口径的日期说法。 */
-    const period = (combo && HT.isPeriod(combo.period)) ? combo.period : 'day';
-    /* period 必须写回 cfg：字段按它算窗口，校验措辞也读它。
-       少写这一句的表现是「点了每周，出来的还是日报那四段」。 */
-    const cfg = base.period === period ? base
-      : HT.normalizeCfg(Object.assign({}, base, { period }));
+    /* 主周期跟着组合走：它决定这一稿挂在哪个页签、导出叫什么名字。
+       数据口径不再由它决定——每段用自己的 period（见下面的 groups）。 */
+    const navPeriod = (combo && HT.isPeriod(combo.period)) ? combo.period : 'day';
+    /* 主周期仍要写回 cfg：互校的基准日、面板 meta 的窗口说明读它。 */
+    const cfgNav = base.period === navPeriod ? base
+      : HT.normalizeCfg(Object.assign({}, base, { period: navPeriod }));
     /* 按 id 在归一化后的配置里重新取一次组合：base 可能是旧对象，
        而 repaint 要用归一化后的那份正文。组合被删了才用传进来的那份。
 
@@ -697,17 +698,28 @@
        buildSegments 那边的兜底会静默退回出厂模板——现场就是「标题栏切到周、
        设置里周报只接了两段，面板却出来日的四段」（2026-11-27 用户报的）。 */
     const gid = combo && combo.id;
-    const all = (gid && HT.combosAll) ? HT.combosAll(cfg) : [];
+    const all = (gid && HT.combosAll) ? HT.combosAll(cfgNav) : [];
     const g = (gid && all.filter(x => x.id === gid)[0]) || combo;
-    const W = HT.buildWindows(now, cfg, period);
     /* 段落 = 这一组模板里打开的那几段；模板内容用不到的数据源不会被请求 */
-    const segs = HT.buildSegments(cfg, g);
+    const segs = HT.buildSegments(cfgNav, g);
 
-    /* 1. 取数计划 */
-    const need = Object.create(null);
+    /* 按模板自带的周期把段落分组（1.16.0）。组按**首次出现**的顺序排、
+       组内保持出稿顺序——最后拼回去就是原顺序，一分不重排。
+       全部段落同周期（绝大多数情况）时只有一组，行为与旧版完全一致。 */
+    const groups = [];
     segs.forEach(sg => {
-      sg.needs.forEach(k => { need[k] = true; });
+      let gr = null;
+      for (let gi = 0; gi < groups.length; gi++) {
+        if (groups[gi].period === sg.period) { gr = groups[gi]; break; }
+      }
+      if (!gr) { gr = { period: sg.period, segs: [] }; groups.push(gr); }
+      gr.segs.push(sg);
     });
+
+    /* 本组窗口。SOURCE 的取数闭包都读它（见下面那张表）——
+       每组取数前把它指到本组的 W，同一张表就能服务所有周期；
+       组与组之间串行取数，不存在两组同时读 RW 的竞争。 */
+    let RW = null;
 
     /* want 只声明该源最核心的段：required 缺了整份不出，optional 缺了记一条给人看。
        以前这里是"取回来直接用"，平台改版后被 num() 兜成 0，生成一份数字全错的文稿。 */
@@ -722,14 +734,14 @@
            而这份只要 JQ + HZ 共 51 段。块给少了 want.required 会明确报"缺少段落"，
            不会静默出错误稿——所以这层是按段收紧的，不是按省流量收紧。 */
         types: '1,3',
-        run: src => HT.fetchReport(W.ytd, null, src.label, src.types, src.codes)
+        run: src => HT.fetchReport(RW.ytd, null, src.label, src.types, src.codes)
       },
       ytdFire: {
         label: '今年以来 · 成灾火灾',
         want: { required: ['HZ_01'] },
         /* 只要一个有效数，拉条目那块就够：60 段 → 21 段 */
         types: '3',
-        run: src => HT.fetchReport(W.ytd, 0, src.label, src.types, src.codes)
+        run: src => HT.fetchReport(RW.ytd, 0, src.label, src.types, src.codes)
       },
       curAlarm: {
         label: '本期 · 接处警',
@@ -739,14 +751,14 @@
            四段散在三块（JQ_01+JQ_04 / CD_01 / HZ_01），块这一层收不动；
            真正的收紧靠 paragraphName 只点这四段：60 段 → 4 段。 */
         types: '1,2,3',
-        run: src => HT.fetchReport(W.cur, null, src.label, src.types, src.codes)
+        run: src => HT.fetchReport(RW.cur, null, src.label, src.types, src.codes)
       },
       curFire: {
         label: '本期 · 火灾统计',
         want: { required: ['HZ_01'], optional: ['HZ_21'] },
         /* 有效数 + 条目类型构成，两块都在条目那个块里：60 段 → 21 段 */
         types: '3',
-        run: src => HT.fetchReport(W.cur, 0, src.label, src.types, src.codes)
+        run: src => HT.fetchReport(RW.cur, 0, src.label, src.types, src.codes)
       },
       /* 当日 / 去年同日的处置：取综合查询那一行（一类口径）。
          为什么不再取报表 `CD_01`：它是任务单口径、按日结汇总，与综合查询是两套账
@@ -758,7 +770,7 @@
       curHead: {
         label: '本期 · 综合查询·火灾扑救出动',
         head: true, fireOnly: true,
-        run: src => HT.fetchHead(W.cur, src.label, { fireOnly: true })
+        run: src => HT.fetchHead(RW.cur, src.label, { fireOnly: true })
       },
       /* 同比的基期：同一个接口、同一个口径，只换窗口。
          以前基期取报表 `CD_01` 的去年同日车次——那一半是任务单口径，
@@ -766,7 +778,7 @@
       lastHead: {
         label: '去年同期 · 综合查询·火灾扑救出动',
         head: true, fireOnly: true,
-        run: src => HT.fetchHead(W.last, src.label, { fireOnly: true })
+        run: src => HT.fetchHead(RW.last, src.label, { fireOnly: true })
       },
       /* 去年年初至今的有效数：只给「有效条目同比」当分母。
          取的是平台上的实数，不再维护一张手工月度表——2025 年那个"补录前/补录后"
@@ -780,9 +792,9 @@
       /* 综合查询的汇总行（五类 + 处置 + 总数）。它是正文里「共接处警 X 起」
          「其中一类 Y 起」这些数的取值来源——页面上那一行就是这个数。
          一次请求，limit=1，只读汇总不取行。 */
-      ytdHead: { label: '今年以来 · 综合查询汇总', head: true, run: src => HT.fetchHead(W.ytd, src.label) },
-      curDetail: { label: '本期 · 成灾明细', detail: true, run: src => HT.fetchDetail(W.cur, src.label) },
-      lastDetail: { label: '去年同期 · 成灾明细', detail: true, run: src => HT.fetchDetail(W.last, src.label) },
+      ytdHead: { label: '今年以来 · 综合查询汇总', head: true, run: src => HT.fetchHead(RW.ytd, src.label) },
+      curDetail: { label: '本期 · 成灾明细', detail: true, run: src => HT.fetchDetail(RW.cur, src.label) },
+      lastDetail: { label: '去年同期 · 成灾明细', detail: true, run: src => HT.fetchDetail(RW.last, src.label) },
       /* 去年同周的成灾有效数 —— 只给「本周成灾同比」当分母（补录前那件事
          在 buildContext 里判：表能覆盖就用表，覆盖不到才用这里实查的数）。
          模板里没有那句同比时这个请求根本不发，与其他源一样按需。 */
@@ -790,7 +802,7 @@
         label: '去年同期 · 成灾火灾',
         want: { required: ['HZ_01'] },
         types: '3',
-        run: src => HT.fetchReport(W.last, 0, src.label, src.types, src.codes)
+        run: src => HT.fetchReport(RW.last, 0, src.label, src.types, src.codes)
       }
     };
     /* 每源要哪几段 = want 里点名的那些（required + optional），不另写一份清单。
@@ -802,32 +814,54 @@
       const w = SOURCE[k].want;
       if (w) SOURCE[k].codes = (w.required || []).concat(w.optional || []);
     });
-    /* 「今年以来」的数一取，正文那句「共接处警 X 起」就要用综合查询口径，
-       否则同一份稿子里出现两个总数。所以这两个需求绑在一起。 */
-    if (need.ytdAlarm) need.ytdHead = true;
-    /* 「有效同比」的分母（去年年初至今的有效数）**不跟着有效数一起取**：
-       它是一个独立请求，而模板里没写那句话时，这个数一次都用不上。
-       需要它的地方在字段层声明（ph.yoyCSen → lastYtdFire，「每日记录数据」的 needs 里也有），
-       由 needs 汇总出来，跟别的源一样按需。
-       更进一步：**如果手工月度表已经能给出这一年的数（2025 特例），就不发这个请求**——
-       表里的补录前数才是该用的那个，查回来也用不上。 */
-    /* 表能覆盖就不查系统：省一个请求，也避免"两套数并存时用错那个"。 */
-    if (need.lastYtdFire && HT.lastYearCas && HT.lastYearCas(W.base) !== null) {
-      delete need.lastYtdFire;
-    }
-    /* 周报的成灾同比同理：去年那一年的月度表能按天折算出「去年同周」，
-       就不必再去平台上把同一段查回来——查回来的还是补录后的数，用不上。 */
-    if (need.lastReport && HT.lastYearCasBetween
-      && HT.lastYearCasBetween(W.last.s, W.last.e) !== null) {
-      delete need.lastReport;
-    }
-    const plan = Object.keys(SOURCE).filter(k => need[k]);
+    /* ── 1. 取数计划：每组一份（1.16.0），只算账不取数 ──
+       need、窗口、plan 先按组算齐，下面的进度总数与取数轮才有依据。
+       组内判定与旧版逐条一致，只是从"全组合一份"变成"每周期一份"。 */
+    groups.forEach(gr => {
+      const p = gr.period;
+      /* 周期写回 cfg：字段按它算窗口，校验措辞也读它。
+         少写这一句的表现是「接了本周段，取的还是日报的窗」。 */
+      gr.cfg = base.period === p ? base
+        : HT.normalizeCfg(Object.assign({}, base, { period: p }));
+      gr.W = HT.buildWindows(now, gr.cfg, p);
+      const need = Object.create(null);
+      gr.segs.forEach(sg => { sg.needs.forEach(k => { need[k] = true; }); });
+      /* 「今年以来」的数一取，正文那句「共接处警 X 起」就要用综合查询口径，
+         否则同一份稿子里出现两个总数。所以这两个需求绑在一起。 */
+      if (need.ytdAlarm) need.ytdHead = true;
+      /* 「有效同比」的分母（去年年初至今的有效数）**不跟着有效数一起取**：
+         它是一个独立请求，而模板里没写那句话时，这个数一次都用不上。
+         需要它的地方在字段层声明（ph.yoyCSen → lastYtdFire，「每日记录数据」的 needs 里也有），
+         由 needs 汇总出来，跟别的源一样按需。
+         更进一步：**如果手工月度表已经能给出这一年的数（2025 特例），就不发这个请求**——
+         表里的补录前数才是该用的那个，查回来也用不上。 */
+      /* 表能覆盖就不查系统：省一个请求，也避免"两套数并存时用错那个"。 */
+      if (need.lastYtdFire && HT.lastYearCas && HT.lastYearCas(gr.W.base) !== null) {
+        delete need.lastYtdFire;
+      }
+      /* 周报的成灾同比同理：去年那一年的月度表能按天折算出「去年同周」，
+         就不必再去平台上把同一段查回来——查回来的还是补录后的数，用不上。 */
+      if (need.lastReport && HT.lastYearCasBetween
+        && HT.lastYearCasBetween(gr.W.last.s, gr.W.last.e) !== null) {
+        delete need.lastReport;
+      }
+      gr.need = need;
+      gr.plan = Object.keys(SOURCE).filter(k => need[k]);
+    });
+
+    /* 主窗口：页签归属、导出说明与报表互校站在**主周期**那组的窗口上；
+       组里没有主周期的段时（全部段都钉成了别的粒度），退到第一组——
+       这些说明总要跟真实取过的数站在一边，而不是光跟页签名站一边。 */
+    const navGrp = groups.filter(x => x.period === navPeriod)[0] || groups[0];
+    const W = navGrp.W;
+    const cfg = navGrp.cfg;
     /* 曾经试过"兜底报表改成按需补发"（汇总认得出就不发 ytdAlarm），结论是不成立，已回退：
        正文的记录数与处置之所以敢写，靠的就是**汇总与报表两套账互相印证**——
        起数 0.5%、处置 25% 两道闸门都是"拿报表值卡汇总值"。报表不发，闸门就没有对照，
        trust() 会直接放行汇总，字段认错也没人拦。离线用例当场撞出这个问题
        （"处置差 30% 时退回报表"失去前提）。省一条请求，赔掉交叉校验，不划算。 */
-    const total = plan.length + 1;
+    /* 进度总数：每组 plan 的长度 + 每组一次「交叉校验并成文」。 */
+    const total = groups.reduce((a, gr2) => a + gr2.plan.length + 1, 0);
     let stepI = 0;
     const step = label => {
       stepI++;
@@ -852,27 +886,25 @@
       return (d.getHours() < 10 ? '0' : '') + d.getHours() + ':'
         + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes();
     };
-    const D = {};
-    const notices = [];
     const reqStart = HT.requestCount();
     const slowOne = { k: '', ms: 0 };   // 最慢的那一条，只给诊断用，不进正文
     /* 每源耗时。只有整轮时长时，"35 秒"到底是三条各 12 秒、还是一条 33 秒
        拖着三条 1 秒，结论完全相反——前者该提并发，后者只能靠缓存与渲染时机。
        所以这一项与 slowOne 一起记，只写源名与毫秒，不含任何业务数字。 */
     const times = Object.create(null);
-    let lastErr = '';
-    let lastCasErr = '';
     const CONC = 3;
-    const done = Object.create(null);          // k -> { got } | { err }
-    /* 跑一批。批内并发 3，批与批串行——第二批要不要跑，取决于第一批里的汇总。 */
-    const drain = async list => {
+    const done = Object.create(null);          // k -> { got } | { err }，全轮共享
+    /* 跑一批。批内并发 3，批与批串行——第二批要不要跑，取决于第一批里的汇总。
+       （1.16.0）批次按组跑：每组各取各的窗，同一张 SOURCE 表靠 RW 换窗复用，
+       组与组之间不存在并发竞争。 */
+    const drain = async (list, SRCS) => {
       let cursor = 0;
       const worker = async () => {
         while (cursor < list.length) {
           const k = list[cursor++];
-          step(SOURCE[k].label);
+          step(SRCS[k].label);
           const tOne = Date.now();
-          try { done[k] = { got: await SOURCE[k].run(SOURCE[k]) }; }
+          try { done[k] = { got: await SRCS[k].run(SRCS[k]) }; }
           catch (e) { done[k] = { err: e }; }
           /* 记下最慢的那一条。诊断日志里 GEN-DUR 一直只有总数
              （四天 31 次出稿，30～50 秒），知道"慢"却不知道"哪条慢"——
@@ -885,7 +917,18 @@
       };
       await Promise.all(Array.from({ length: Math.min(CONC, list.length) }, worker));
     };
-    await drain(plan);
+
+    /* ── 2. 取数 + 成文：一组一轮（1.16.0）──
+       每组各有一份 D / notices / 事实错误状态；取完立刻成文与校验，
+       全部组跑完再合并（见循环后）。同一段正文两个周期取的窗不同，
+       "本期"两个字在每个组里各说各的那一段。 */
+    for (const gr of groups) {
+      const D = gr.D = {};
+      const notices = gr.notices = [];
+      let lastErr = gr.lastErr = '';
+      let lastCasErr = gr.lastCasErr = '';
+      RW = gr.W;                    // SOURCE 的取数闭包按本组窗口取数
+      await drain(gr.plan, SOURCE);
 
     /* 失败怎么处置：顺序与串行时完全一致，避免"并发之后提示顺序乱跳"。 */
     const fail = (k, e) => {
@@ -953,14 +996,34 @@
         fail(k, e);
       }
     };
-    plan.forEach(handle);
+    gr.plan.forEach(handle);
 
     step('交叉校验并成文');
 
-    /* 3. 事实 + 4. 成文与校验 */
-    const c = buildContext(D, need, cfg, W, lastErr, lastCasErr);
-    const items = segs.map(sg => ({ i: sg.i, key: sg.key, label: sg.label, text: sg.render(c) }));
-    const checks = HT.buildChecks(c, need);
+    /* 3. 事实 + 4. 成文与校验（按本组的窗口与数据算） */
+    const ctx = gr.ctx = buildContext(D, gr.need, gr.cfg, gr.W, lastErr, lastCasErr);
+    gr.items = gr.segs.map(sg => ({ i: sg.i, key: sg.key, label: sg.label, period: gr.period, text: sg.render(ctx) }));
+    const checks = gr.checks = HT.buildChecks(ctx, gr.need);
+    if (groups.length > 1) {
+      /* 多组时给校验项带上周期标签：同一把 key（如 ytd.sum）会出两行，
+         名字前缀【当日】【本周】才分得清哪行说的是哪套窗。
+         key 本身不动——问答与文档按 key 查，动 key 等于断掉那层索引。 */
+      const tag = '【' + ((HT.periodMeta(gr.period) || {}).win || gr.period) + '】';
+      checks.forEach(x => { x.per = gr.period; x.name = tag + (x.name || ''); });
+    }
+    }
+
+    /* 合并：段落的拼接顺序 = 组的顺序 = 段在组合里首次出现的顺序，
+       与旧版单组时的顺序逐位一致；校验与附注也按组序摞在一起。 */
+    const items = [];
+    const checks = [];
+    const notices = [];
+    groups.forEach(gr2 => {
+      items.push.apply(items, gr2.items);
+      checks.push.apply(checks, gr2.checks);
+      notices.push.apply(notices, gr2.notices);
+    });
+    const c = navGrp.ctx;          // meta.facts 与面板提示读主周期那份事实
     /* 附注（note）不参与判定：它陈述口径事实（比如本期有几条待填报），
        不是要人处理的问题。算进 total，「N 项全部通过」里就混着一条没被判定过的东西。 */
     const judged = checks.filter(x => !x.note);
@@ -981,22 +1044,53 @@
      */
     function repaint(newCfg, newW) {
       const cfg2 = HT.normalizeCfg(newCfg || cfg);
-      /* 周期不跟着 repaint 换：D 里的数是按**这一轮那个窗口**取回来的，
-         换周期＝换窗口，必须重新取数（面板切周期走的就是完整 run）。
-         这里把两处钉回同一个周期，免得出现"用本周的数、套日报的模板"。 */
-      if (cfg2.period !== cfg.period) cfg2.period = cfg.period;
-      const c2 = buildContext(D, need, cfg2, newW || W, lastErr, lastCasErr);
+      /* 每组各用各的窗口重算事实：各组的 D 不动（数还是那批），变的只有措辞。
+         newW 只服务与它同周期的那组（面板传的是主周期的窗）；其余组按
+         新配置的基准时间现算——buildWindows 只做日历运算，不发请求。
+         换周期＝换窗口，必须重新取数（面板切周期走的就是完整 run）。 */
       /* 段落序列**必须按新模板重建**。以前这里直接用闭包里的 segs——那是这一轮
          取数时的段落表，设置里调了顺序、增删了段落、改了标题、关了某一段，
          它一样都不知道。表现是"调完顺序点保存，稿子一动不动"，看着像保存没生效，
-         其实配置早就存进去了。重建只改"怎么排、怎么写"，D 里的数一个都不动。
-         重建要**按组合 id**取（不是按周期）：cfg2.period 可能刚被切走，
-         照它取会把周组合重建成日组合。组合被删了才落到同周期第一个。
-         新模板若引用了这次没取的字段，buildContext 拿不到就会留空并在校验里报出来——
-         要真补数得点一次生成，那是另一件事，这里不假装能替它做。 */
+         其实配置早就存进去了。重建只改"怎么排、怎么写"，各组 D 里的数一个都不动。
+         重建要**按组合 id**取（不是按周期）：照周期取会把别的周期组合重建成这份。
+         新接的段落若属于这一轮没取过的周期，按空数据出〔未取到〕并在校验里点名；
+         要真补数得点一次生成，这里不假装能替它做。 */
       const segs2 = HT.buildSegments(cfg2, gid);
-      const it = segs2.map(sg => ({ i: sg.i, key: sg.key, label: sg.label, text: sg.render(c2) }));
-      const ck = HT.buildChecks(c2, need);
+      /* 按周期重分组：与 runOne 用同一条规则（首次出现定组序）。 */
+      const g2 = [];
+      segs2.forEach(sg => {
+        let gr2 = null;
+        for (let gi = 0; gi < g2.length; gi++) {
+          if (g2[gi].period === sg.period) { gr2 = g2[gi]; break; }
+        }
+        if (!gr2) { gr2 = { period: sg.period, segs: [] }; g2.push(gr2); }
+        gr2.segs.push(sg);
+      });
+      const byP = Object.create(null);
+      groups.forEach(gr2 => { byP[gr2.period] = gr2; });
+      const it = [];
+      const ck = [];
+      g2.forEach(gr2 => {
+        const old = byP[gr2.period];
+        const cfgP = cfg2.period === gr2.period ? cfg2
+          : HT.normalizeCfg(Object.assign({}, cfg2, { period: gr2.period }));
+        const w2 = (newW && newW.period === gr2.period) ? newW
+          : HT.buildWindows(new Date(), cfgP, gr2.period);
+        /* 这一轮取过的周期：用那批数重算事实；没取过的：need 传空对象，
+           buildContext 不因缺数据拦稿，字段渲染成〔未取到〕。 */
+        const c2 = old
+          ? buildContext(old.D, old.need, cfgP, w2, old.lastErr, old.lastCasErr)
+          : buildContext({}, {}, cfgP, w2, '', '');
+        gr2.segs.forEach(sg => it.push({
+          i: sg.i, key: sg.key, label: sg.label, period: gr2.period, text: sg.render(c2)
+        }));
+        const ckg = HT.buildChecks(c2, old ? old.need : {});
+        if (g2.length > 1) {
+          const tag = '【' + ((HT.periodMeta(gr2.period) || {}).win || gr2.period) + '】';
+          ckg.forEach(x => { x.per = gr2.period; x.name = tag + (x.name || ''); });
+        }
+        ck.push.apply(ck, ckg);
+      });
       const judged2 = ck.filter(x => !x.note);
       const bad = judged2.filter(x => !x.ok).length;
       return {
@@ -1021,10 +1115,10 @@
        返回 Promise 而不在这里 await：调用方（panel）拿到就撒手，
        回来再往校验栏补一行。失败只记遥测，绝不影响已经出好的稿子。 */
     const crossOf = () => {
-      /* isCore 取本 cfg 的那一份：定义在模块级（isCoreOf），这里够得着。
+      /* isCore 取主周期 cfg 的那一份：定义在模块级（isCoreOf），这里够得着。
          修前它只在 buildContext 里，走到下面 then 里必抛
          「isCore is not defined」，互校从未成功过（遥测 RPT-CROSS）。 */
-      const isCore = isCoreOf(cfg);
+      const isCore = isCoreOf(cfgNav);
       const e0 = W.cur.e;
       const day = new Date(e0.getFullYear(), e0.getMonth(), e0.getDate() - 1);
       const win = {
@@ -1068,9 +1162,12 @@
       cross: crossOf,
       window: {
         passed: W.passed,
-        /* 这一轮是哪种周期。面板换按钮、导出取窗口、meta 那两行提示都读它，
-           不再各自去猜。 */
-        period,
+        /* 这一轮的主周期。面板换按钮、导出取窗口、meta 那两行提示都读它，
+           不再各自去猜。各段实际用的周期见 periods（1.16.0）。 */
+        period: navPeriod,
+        /* 本组合里各段实际用的取数周期（按组序）。全部同周期时它只有一个元素，
+           与 period 相同；混周期时面板与导出可据此说明"哪几段是哪套窗"。 */
+        periods: groups.map(gr2 => gr2.period),
         day: [HT.fmtTime(W.cur.s), HT.fmtTime(W.cur.e)],
         /* 本周（周周期下与 day 相同）。导出与面板都用 day，留着这个只为
            「想明确说本周」的地方不必再判周期。 */
@@ -1081,7 +1178,8 @@
       },
       meta: {
         requests: HT.requestCount() - reqStart,
-        sources: plan.slice(),
+        /* 各组 plan 的并集（可能有重复：两个周期都要同一类源，各自取各自的窗）。 */
+        sources: groups.reduce((a, gr2) => a.concat(gr2.plan), []),
         notices,
         anchor: W.anchor,
         /* 最慢的数据源（key + 毫秒）。诊断日志只报"这一轮 40 秒"时，
