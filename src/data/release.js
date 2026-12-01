@@ -48,7 +48,7 @@
     /** 必须与 manifest.json 的 version 一致（verify 会逐字核对） */
     version: '1.15.2',
     /** 构建日期，只用于设置页的 title 提示 */
-    build: '2026-11-27',
+    build: '2026-12-01',
     /** 发布通道：stable | beta。beta 只影响提示措辞，不改变行为 */
     channel: 'stable',
 
