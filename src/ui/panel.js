@@ -1554,6 +1554,11 @@
           setFoot(SN('done'), 'warn',
             `${tm} 查询 · 报表口径互校有 1 项对不上，请核对后再上报`);
         }
+        /* 互校结果会改 summary.failed，复制/导出的可用性跟着变（gated() 读的就是它）。
+           必须在这里补一次按钮态刷新：只刷校验栏的话，按钮还亮着，
+           点击入口却因为红项静默拒做——"看着能点、点了没反应"就是这么来的
+           （2026-12-01 用户报；修好 isCore、互校真能回来后才暴露）。 */
+        refreshGates();
       }).catch(e => {
         try {
           HT.obs.note({
@@ -1649,7 +1654,15 @@
       S.render(items);
       if (nbHTML) outBox.insertAdjacentHTML('afterbegin', nbHTML);
       lastRun.items = items;
-      if (res.checks && res.checks.length) CK.render(res.checks, res.summary);
+      /* 重排会重算校验（1.16.0 混周期后尤其如此：新接段落属于没取过的周期
+         会多出「未取到」的红项）。summary 是 gated() 的依据，必须同步回 lastRun，
+         否则校验栏与导出按钮各说各话——重排前红、重排后绿，按钮还灰着。 */
+      if (res.checks) {
+        lastRun.checks = res.checks;
+        if (res.summary) lastRun.summary = res.summary;
+        if (res.checks.length) CK.render(res.checks, res.summary);
+      }
+      refreshGates();
       fitPanelBox();
       return true;
     }
@@ -1819,8 +1832,13 @@
        连"把写好的稿子拷出来"都点不动——正好在最该抢救的时候把出口关掉。
        真正需要登录的是取数（btnGen），不是拿走已经写好的东西。 */
     btnCopy.addEventListener('click', async () => {
-      /* 置灰时什么都不做，也不弹提示：按钮已经说明白了（见 refreshGates 的 title） */
-      if (gated()) return;
+      /* 置灰时给一句回执再退：静默吞点击与导出菜单同病（见 toggleExp） */
+      if (gated()) {
+        hint(hasText()
+          ? `${(lastRun && lastRun.summary && lastRun.summary.failed) || 0} 项待核，核对后再用`
+          : '生成一次后才能用', btnCopy);
+        return;
+      }
       if (throttled('copy', 900)) return;
       /* 复制与导出用同一套待核附注：文件出了这台机器就没人知道它没通过核对，
          剪贴板出去的这一份同样如此。附注用〔〕括起，与正文一眼可分。
@@ -1900,7 +1918,14 @@
 
     function toggleExp() {
       if (expOpen) { closeExp(); return; }
-      if (gated()) return;
+      /* 置灰时不再静默：按钮长得像能点（is-off 只换外观），点了必须有一句
+         落到按钮上的回执，不然就是"点了没反应"（2026-12-01 用户报的另一半）。 */
+      if (gated()) {
+        hint(hasText()
+          ? `${(lastRun && lastRun.summary && lastRun.summary.failed) || 0} 项待核，核对后再用`
+          : '生成一次后才能用', btnExp);
+        return;
+      }
       /* 菜单右缘对齐按钮右缘：两颗按钮之间还有齿轮与帮助，往左铺才不会盖住标题 */
       const pr = panel.getBoundingClientRect(), br = btnExp.getBoundingClientRect();
       expMenu.style.right = Math.max(8, Math.round(pr.right - br.right)) + 'px';
