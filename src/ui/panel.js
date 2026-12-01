@@ -371,9 +371,11 @@
       return false;
     };
 
-    /* 复制与导出的可用条件有两条：这一稿有字，且这一稿的校验是过的。
-       校验没过就置灰——这一版的口径是"核对完再拿走"，不是"先拿走、文末附一句"。
-       理由放在 title 里：悬停能看到"几项待核"，不必点一下再换一句提示。 */
+    /* 复制与导出从此分开管（2026-12-01 用户裁定）：
+       正文是要上报的文字，红项锁死、核对完再拿走（回执与 title 双通道说明原因）；
+       导出的两份文件来自平台自身数据（服务端字节原样存盘 / 页面导出模块写表），
+       与正文校验没有因果——红项不拦拿走，只落成文件名上的「待核」后缀
+       （文件内容动不了，留痕只有文件名这一处，见 exportList / exportStat）。 */
     const TIP_COPY = btnCopy.title;
     const TIP_EXP = btnExp.title;
     function refreshGates() {
@@ -388,12 +390,16 @@
       paintMarkState();
       const has = hasText();
       const bad = (lastRun && lastRun.summary && lastRun.summary.failed) || 0;
-      const g2 = has && !bad;
-      [btnCopy, btnExp].forEach(b => {
-        b.classList.toggle('is-off', !g2);
-        b.setAttribute('aria-disabled', g2 ? 'false' : 'true');
-        b.title = !has ? '生成一次后才能用' : (bad ? `${bad} 项待核，核对后再用` : (b === btnCopy ? TIP_COPY : TIP_EXP));
-      });
+      const gCopy = has && !bad;
+      const gExp = has;
+      btnCopy.classList.toggle('is-off', !gCopy);
+      btnCopy.setAttribute('aria-disabled', gCopy ? 'false' : 'true');
+      btnCopy.title = !has ? '生成一次后才能用'
+        : (bad ? `${bad} 项待核，核对后再用` : TIP_COPY);
+      btnExp.classList.toggle('is-off', !gExp);
+      btnExp.setAttribute('aria-disabled', gExp ? 'false' : 'true');
+      btnExp.title = !has ? '生成一次后才能用'
+        : (bad ? `${TIP_EXP}（校验有 ${bad} 项待核，文件名会带「待核」标记）` : TIP_EXP);
     }
     const gated = () => !hasText() || !!(lastRun && lastRun.summary && lastRun.summary.failed);
 
@@ -1867,6 +1873,14 @@
        校验未过时**照旧导出**（使用者可能就是要先拿走再核），但必须在两处留痕：
        文件名带「待核」、文末附一行提示。之前这些信息只活在面板里，
        文件出了这台机器就没人知道它没通过核对。 */
+    /** 红项时导出文件名的留痕标记：两份文件的内容动不了（服务端生成 /
+     *  页面导出模块写表），扩展能掌控的只有存盘时的文件名这一处。
+     *  无红项返回空串，文件名一个字不动。 */
+    function pendingTag() {
+      const bad = (lastRun && lastRun.summary && lastRun.summary.failed) || 0;
+      return bad ? `·待核${bad}项` : '';
+    }
+
     function exportNote() {
       const r = lastRun;
       const bad = r && r.summary ? r.summary.failed : 0;
@@ -1918,12 +1932,10 @@
 
     function toggleExp() {
       if (expOpen) { closeExp(); return; }
-      /* 置灰时不再静默：按钮长得像能点（is-off 只换外观），点了必须有一句
-         落到按钮上的回执，不然就是"点了没反应"（2026-12-01 用户报的另一半）。 */
-      if (gated()) {
-        hint(hasText()
-          ? `${(lastRun && lastRun.summary && lastRun.summary.failed) || 0} 项待核，核对后再用`
-          : '生成一次后才能用', btnExp);
+      /* 导出只看"有没有稿"：两份文件来自平台自身数据，与正文校验没有因果
+         （2026-12-01 用户裁定）。红项落成文件名后缀（pendingTag），不拦拿走。 */
+      if (!hasText()) {
+        hint('生成一次后才能用', btnExp);
         return;
       }
       /* 菜单右缘对齐按钮右缘：两颗按钮之间还有齿轮与帮助，往左铺才不会盖住标题 */
@@ -1967,7 +1979,12 @@
       hint('正在导出…', btnExp);
       try {
         const got = await HT.fetchExport(win, cols);
-        HT.saveBytes(got.name, got.bytes,
+        /* 红项不拦导出，但文件名要说明这一稿带着待核项——拿到文件的人
+           （可能是几天后的自己）得看得出这份清单出自一次没核对完的稿子。 */
+        const tag = pendingTag();
+        const name2 = /\.xlsx$/i.test(got.name)
+          ? got.name.replace(/\.xlsx$/i, `${tag}.xlsx`) : got.name + tag;
+        HT.saveBytes(name2, got.bytes,
           'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         /* 下载这件事浏览器有自己的下载条，但它在页面底部、常常在视野外；
            按钮这次换对勾 + 变绿，是唯一发生在"刚点的那一下"上的确认。 */
@@ -1975,7 +1992,7 @@
         /* 带上"日报 / 周报"：两者窗口常常落在同一个日期段（周窗口 11-23 0 时起、
            日窗口 11-23 18 时起，都是 11.23-11.24），文件名一模一样，
            浏览器只会在后面加个 (1)——事后分不清哪份是哪份。 */
-        hint(`已导出 ${perCn()} ${got.name}`, btnExp);
+        hint(`已导出 ${perCn()} ${name2}`, btnExp);
       } catch (e) {
         HT.flashBtn(btnExp, '导出失败', false);
         const info = HT.errInfo(e);
@@ -2007,15 +2024,18 @@
         const base = got.name.replace(/\.xlsx$/i, '');
         const span = HT.fmtDot(win.s) + '-' + HT.fmtDot(win.e);
         const title = /（[^（）]*）$/.test(base) ? base : `${base}（${span}）`;
+        /* 红项不拦导出，留痕只有文件名这一处（见 pendingTag）：标题后缀，
+           页面导出模块自己补扩展名。 */
+        const title2 = title + pendingTag();
         const r = await HT.pageExport({
           /* 页面那个导出函数自己补扩展名：传标题，不传文件名 */
-          title,
+          title: title2,
           head: got.head, result: got.result, merges: got.merges,
           leftLine: got.leftLine,
           rangeStartRow: got.rangeStartRow, rangeStartCol: got.rangeStartCol
         });
         HT.flashBtn(btnExp, '已导出', true);
-        hint(`已导出 ${perCn()} ${r.name || title + '.xlsx'}`, btnExp);
+        hint(`已导出 ${perCn()} ${r.name || title2 + '.xlsx'}`, btnExp);
       } catch (e) {
         HT.flashBtn(btnExp, '导出失败', false);
         const info = HT.errInfo(e);
