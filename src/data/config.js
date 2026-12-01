@@ -232,7 +232,7 @@
         '社会救助{{f:ytd.S|num}}起，占比{{f:ytd.uS|num}}%；安保勤务{{f:ytd.A|num}}起，占比{{f:ytd.uA|num}}%；' +
         '虚假警{{f:ytd.X|num}}起，占比{{f:ytd.uX|num}}%】。' +
         '接处警起数{{f:ytd.yoyQ|raw}}，共出动车辆{{f:ytd.truck|raw}}辆次，出动{{f:ytd.person|raw}}人次。' +
-        '无损火警{{f:ytd.N|num}}起，占火灾扑救的比例为{{f:ph.cur.pctN|raw}}%。'
+        '无损火警{{f:ytd.N|num}}起，占火灾扑救的比例为{{f:ph.ytd.pctN|raw}}%。'
     }
   ];
 

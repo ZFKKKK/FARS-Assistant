@@ -612,6 +612,11 @@
     'yoy.coreYoyTxt': { k: 'cur.yoyCoreText', mode: 'raw' },
 
     /* 成品句：本期描述 → ph.cur.*；两窗比较 → ph.yoy.* */
+    /* ph.cur.pctN 是改「成品句」名时（1.15.0 · ph.cur.* → ph.ytd.*）的漏网键：
+       出厂累计段模板当时带着它，渲染层却只注册了 ph.ytd.pctN——
+       占位符原样漏进稿子（「占火灾扑救的比例为{{f:ph.cur.pctN|raw}}%」）。
+       老配置里存过这句的靠这条别名自愈。 */
+    'ph.cur.pctN': { k: 'ph.ytd.pctN', mode: 'raw' },
     'ph.pctN': { k: 'ph.ytd.pctN', mode: 'raw' },
     'ph.casualty': { k: 'ph.cur.casualty', mode: 'raw' },
     'ph.wkCasualty': { k: 'ph.cur.casualty', mode: 'raw' },

@@ -45,6 +45,21 @@
    */
   const isPending = x => String((x && x.fireStatusValue) || '').trim() === '待填报';
 
+  /* 中心城区判定与平台原值区域，定义在模块级：正文（buildContext）与
+   * 报表互校（runOne→crossOf）分属两层作用域，两边都要用。
+   * 原先 townOf/isCore（连同 coreNames）只写在 buildContext 里，crossOf 取不到，
+   * 于是每次互校都抛 ReferenceError——遥测里 RPT-CROSS 记的一直是
+   * 「isCore is not defined」（1.10.2 起 285 次，每次出稿必崩）。
+   * 与上面 isPending 是同一类事故：判据只有一份，作用域必须放两边都够得着的地方。
+   * isCore 依赖 cfg.coreTowns，所以做成工厂；townOf 不依赖配置，直接常量。 */
+  const townOf = x => HT.townOf(x);
+  const coreNamesOf = cfg => String((cfg && cfg.coreTowns) || '').split(/[、,，\s]+/)
+    .filter(Boolean).map(x => HT.shortTown(x, true));
+  const isCoreOf = cfg => {
+    const coreNames = coreNamesOf(cfg);
+    return t => coreNames.includes(HT.shortTown(t, true));
+  };
+
 
   /**
    * 把原始接口数据折成事实对象。
@@ -329,12 +344,10 @@
                  全名「两江新区」，不在名单里，这三处的有效会整体丢掉。
          townOut 正文写法（三个都写「两江」），只用在**输出**上。
        请求与统计一层不动，合并只发生在最后一步——这样"渝北多少起"随时查得出来，
-       而稿子里写的是一个「两江」。 */
-    const townOf = x => HT.townOf(x);
+       而稿子里写的是一个「两江」。
+       townOf 与 isCore 的定义在模块级（见 isPending 下方），这里只取本 cfg 的那一份。 */
     const townOut = x => HT.townOut(townOf(x));
-    const coreNames = String(cfg.coreTowns || '').split(/[、,，\s]+/)
-      .filter(Boolean).map(x => HT.shortTown(x, true));
-    const isCore = t => coreNames.includes(HT.shortTown(t, true));
+    const isCore = isCoreOf(cfg);
 
     const coreList = detail.filter(x => isCore(townOf(x)));
     const majorAll = detail.filter(x => x.severity === '非轻微火灾' && !isPending(x));
@@ -591,6 +604,10 @@
           used: headOk, rawT: hv.T === undefined ? null : hv.T
         } : null,
         casErr: lastCasErr || '', casSrc,
+        /* CLast（成灾同比分母）必须挂在这里：checks 的 ytd.casyoy 读的就是
+           ytd.CLast——1.12.x 重排上下文时它被留在 cur（还错挂了周值 wCLast），
+           于是表外年份这个校验永远报「未取到」，2025 年份则整条消失。 */
+        CLast,
         truckHead: hv.truck !== undefined ? hv.truck : null,
         truckRep: repTruck,
         personHead: hv.person !== undefined ? hv.person : null
@@ -1004,6 +1021,10 @@
        返回 Promise 而不在这里 await：调用方（panel）拿到就撒手，
        回来再往校验栏补一行。失败只记遥测，绝不影响已经出好的稿子。 */
     const crossOf = () => {
+      /* isCore 取本 cfg 的那一份：定义在模块级（isCoreOf），这里够得着。
+         修前它只在 buildContext 里，走到下面 then 里必抛
+         「isCore is not defined」，互校从未成功过（遥测 RPT-CROSS）。 */
+      const isCore = isCoreOf(cfg);
       const e0 = W.cur.e;
       const day = new Date(e0.getFullYear(), e0.getMonth(), e0.getDate() - 1);
       const win = {
