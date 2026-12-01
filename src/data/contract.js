@@ -461,6 +461,21 @@
     }
   };
 
+  /**
+   * 条目域汇总盒（fireType=4 → 响应 data.data.fireInfo）里认的字段。
+   *
+   * **2026-12-01 实测（活接口抓包）**：fireType=1 的响应里 fireInfo 恒为 null，
+   * 要拿条目域汇总必须单独发一发 fireType=4。盒子字段名无文档，唯一要用的：
+   *   fireCount —— 有效条目起数（实测 "98665" 字符串），与报表 HZ_01[2]
+   *                有效口径同义，即 buildContext 里的 C（成灾火灾）。
+   * 用途：报表接口整年挂起时（2026-12-01 平台事故），C 的兜底源——
+   * 报表取不到就退到这里，无损火警（N = F − C）与占比跟着活过来。
+   * 名字按候选表认，认不到就 null，不硬猜。
+   */
+  const INFO_QUERY = {
+    C: ['fireCount']
+  };
+
   /* ── 区域：系统里分开取，正文里并成两江 ───────────────────── */
 
   /**
@@ -724,7 +739,7 @@
     ORIGIN, API, TIME_PARAMS, REPORT_QUERY, REPORT_NAMES, REPORT_SHAPE, REPORT_FIELDS, REPORT_COLS, FIRE_TYPES,
     DETAIL_BODY, DETAIL_WINDOW, DETAIL_SHAPE, DETAIL_KEYS, DETAIL_FIELDS,
     TOWN_FIELD, TOWN_OUT, townOf, townOut, causeOf, causePickList, CAUSE_OPTIONS, CAUSE_UNKNOWN,
-    HEAD_QUERY, REPORT_CROSS, REPORT_STAT, REPORT_CROSS_FIELDS, reportBody, reportCrossBody, PAGE_EXPORT,
+    HEAD_QUERY, INFO_QUERY, REPORT_CROSS, REPORT_STAT, REPORT_CROSS_FIELDS, reportBody, reportCrossBody, PAGE_EXPORT,
     SEVERITY_VALUES, NO_DAMAGE_FIELD, NO_DAMAGE_YES, POLICY, EXPORT
   });
 })(typeof window !== 'undefined' ? window : globalThis);

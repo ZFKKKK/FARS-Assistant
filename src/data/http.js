@@ -27,6 +27,7 @@
   const DETAIL_SHAPE = HT.DETAIL_SHAPE;
   const DETAIL_KEYS = HT.DETAIL_KEYS;
   const HEAD_QUERY = HT.HEAD_QUERY;
+  const INFO_QUERY = HT.INFO_QUERY;
   const POLICY = HT.POLICY;
 
   const API_REPORT = API.report;
@@ -547,6 +548,46 @@
   }
 
   /**
+   * 条目域汇总（2026-12-01）：fireType=4 的 queryresult 汇总盒 fireInfo。
+   *
+   * fireType=1 的响应里 fireInfo 盒**恒为 null**（2026-12-01 活接口实测），
+   * 要拿条目域必须单独发一发。盒里的 fireCount = 有效条目起数，与报表
+   * HZ_01[2] 有效口径同义（= buildContext 的 C，成灾火灾）。
+   *
+   * **平时不调用**——只有 ytdFire 报表挂了（runOne 的补救分支）才发这一发：
+   * 报表接口整年挂起时（2026-12-01 平台事故）无损火警（F − C）与占比
+   * 就靠它活过来。健康路径一次请求都不多（按需取数）。
+   *
+   * @param {{s:Date,e:Date}} win
+   * @returns {Promise<number|null>} 认不到/请求失败一律 null（不抛）
+   */
+  async function fetchHeadInfo(win) {
+    const body = Object.assign({}, DETAIL_BODY, { limit: HEAD_QUERY.limit });
+    body[DETAIL_WINDOW.warning.key] = {
+      [DETAIL_WINDOW.warning.start]: win.s.getTime(),
+      [DETAIL_WINDOW.warning.end]: win.e.getTime()
+    };
+    body[DETAIL_WINDOW.fire.key] = {
+      [DETAIL_WINDOW.fire.start]: win.s.getTime(),
+      [DETAIL_WINDOW.fire.end]: win.e.getTime()
+    };
+    body.time = [win.s.toISOString(), new Date(win.e.getTime() + 999).toISOString(), null];
+    const key = 'HI|' + cacheTag() + '|' + win.s.getTime() + '|' + win.e.getTime();
+    const hit = cacheGet(key);
+    if (hit !== null) return hit;
+    let n = null;
+    try {
+      const got = await fetchDetailPage(body, 1, 'queryresult');
+      const ib = got && got.raw && got.raw.fireInfo;
+      if (ib && typeof ib === 'object' && !Array.isArray(ib)) n = headNum(ib, INFO_QUERY.C);
+    } catch (e) { n = null; }
+    /* 只缓存成功的数：失败不缓存（cacheGet 的 miss 与 null 分不开），
+       兜底失败时下一轮查询还能重试。 */
+    if (n !== null) cacheSet(key, n);
+    return n;
+  }
+
+  /**
    * 明细行的稳定主键。跨页去重只认这个——不能拿整行内容当指纹：
    * 同区域、同等级、同起火原因的行本来就会有多条（轻微条目尤其常见），
    * 按内容去重会把真实的重复记录当成重复数据吃掉，条数直接对不上。
@@ -887,6 +928,6 @@
   }
   Object.assign(HT, {
     API_REPORT, API_COMP, CACHE_TTL, DETAIL_LIMIT, DETAIL_MAX_PAGES,
-    token, tokenLife, loginInfo, clearCache, requestCount, fetchReport, fetchDetail, fetchHead,
+    token, tokenLife, loginInfo, clearCache, requestCount, fetchReport, fetchDetail, fetchHead, fetchHeadInfo,
     fetchReportCross, fetchReportStat, detailTruncText, fetchExport
   });})(typeof window !== 'undefined' ? window : globalThis);

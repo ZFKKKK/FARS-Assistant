@@ -116,7 +116,15 @@
     /* 条目统计口径：含非 119 渠道受理、直接录入、跨区移交，会比接处警口径多几十起。
        它现在只做兜底与对照，正文不再直接用它。 */
     const FH = hz01A ? HT.numOrNull(hz01A.values[COL.HZ_01.total]) : null;
-    const C = hz01B ? num(hz01B.values[COL.HZ_01.total]) : null;
+    /* C（成灾火灾）是两步走的候选制（2026-12-01）：
+         主源  ytdFire 报表 HZ_01 有效口径 [2]（Crep）；
+         兜底  综合查询条目域汇总 fireInfo.fireCount（Chead，见 contract.js 的
+               INFO_QUERY 与 http.js fetchHead 的 c）——报表接口整年挂起时
+               无损火警（N = F − C）与占比就靠它活过来。
+       候选在这里只备好，真正的取舍在下方 F 算出来之后：Chead 必须
+       0 ≤ c ≤ F 才认（条目域字段名没有文档，认错了不能写进稿子）。 */
+    const Crep = hz01B ? num(hz01B.values[COL.HZ_01.total]) : null;
+    const Chead = (H && H.c !== undefined && H.c !== null) ? num(H.c) : null;
     /* 去年年初至今的有效累计——「有效条目同比」的分母。两个来源，**表优先**：
          ① 手工月度表（data/cas-last.js）：只覆盖 2025 那一年。那一年被事后补录过，
             补录把全年总数抬高了一截，拿补录后的数比今年，同比会年年偏低；
@@ -174,6 +182,9 @@
     const A = headOk ? hv.A : Ar;
     const X = headOk ? hv.X : Xr;
     const O = (S !== null && A !== null && X !== null) ? S + A + X : null;
+    /* C 的最终取舍：报表优先，报表没有才看条目域汇总，且越界不认。 */
+    const C = Crep !== null ? Crep
+      : (Chead !== null && F !== null && Chead >= 0 && Chead <= F ? Chead : null);
     const N = (F !== null && C !== null) ? F - C : null;
 
     /* 单位数（0.01% 为单位），同组严格加总 10000。
@@ -181,23 +192,28 @@
        其余四个小项承担。理由是它的占比被单独引用、被拿计算器核对得最多，
        一旦为了凑 100.00 把它 floor 掉或削掉，正文就和报表打架。 */
     let units5 = [];
-    let uF = 0, uQ = 0, uS = 0, uA = 0, uX = 0, uO = 0, uC = 0, uN = 0;
+    let uF = 0, uQ = 0, uS = 0, uA = 0, uX = 0, uO = 0, uC = null, uN = null;
     /* 五类齐全才配占比：缺一个，最大余数法会把缺口摊到其余四项上，
        算出一组"合计 100.00% 但每一项都偏"的占比，比不写更糟。 */
     if (T && [F, Q, S, A, X].every(v => v !== null && v !== undefined)) {
       units5 = HT.allocUnits([F, Q, S, A, X], T, 10000, [0]);
       [uF, uQ, uS, uA, uX] = units5;
       uO = uS + uA + uX;
-      uC = Math.round(C / T * 10000);
-      /* 不夹 0。uN 与 uC 都保留真实符号，三个数（起数、两处占比）方向一致。
-         正常情况下走不到这里：无损由火灾扑救减成灾定义，两者同源、成灾是子集，
-         N 恒不小于 0。保留符号只为一件事——万一上游取数错了，宁可让
-         「无损火警 -451 起」这个荒谬的数摆在眼前，也不要夹成 0 假装没事。
+      /* C 缺失时宁缺勿假（2026-12-01）：以前 C=null 会在这里被 null/T 强转成 0，
+         算出「成灾占比 0.00%、无损占比=火灾占比」——比〔未取到〕更坑。
+         C 有值才算这两个占比，没有就保持 null，正文出〔未取到〕。 */
+      if (C !== null) {
+        uC = Math.round(C / T * 10000);
+        /* 不夹 0。uN 与 uC 都保留真实符号，三个数（起数、两处占比）方向一致。
+           正常情况下走不到这里：无损由火灾扑救减成灾定义，两者同源、成灾是子集，
+           N 恒不小于 0。保留符号只为一件事——万一上游取数错了，宁可让
+           「无损火警 -451 起」这个荒谬的数摆在眼前，也不要夹成 0 假装没事。
 
-         以前这里夹过 0（`if (uN < 0) { uN = 0; uC = uF; }`），结果同一份稿子里
-         数字写 -451、「每日记录数据」的占比写 0.00%、「每日汇总数据」又写 -451.00%（那边用原始 N 直接除），
-         三个地方各说各的，比全写负数更难判断。 */
-      uN = uF - uC;
+           以前这里夹过 0（`if (uN < 0) { uN = 0; uC = uF; }`），结果同一份稿子里
+           数字写 -451、「每日记录数据」的占比写 0.00%、「每日汇总数据」又写 -451.00%（那边用原始 N 直接除），
+           三个地方各说各的，比全写负数更难判断。 */
+        uN = uF - uC;
+      }
     }
 
     const dead = hz01B ? num(hz01B.values[COL.HZ_01.dead]) : null;
@@ -1000,6 +1016,22 @@
       }
     };
     gr.plan.forEach(handle);
+
+    /* ── 条目域补救（2026-12-01）────────────────────────────
+       ytdFire 报表取不到而 ytdHead 活着时，补发一发条目域汇总
+       （fireInfo.fireCount，与 HZ_01[2] 有效口径同义），挂到 ytdHead.c 上——
+       buildContext 的 C 候选链会接住它，无损火警（N = F − C）与占比照样能写。
+       **健康路径一次请求都不多**：这一发只在报表挂了之后才发（按需取数）。
+       兜底也取不到就保持缺失，fail() 的 notices 已经说明过缘由。 */
+    if (gr.need.ytdFire && !D.ytdFire && D.ytdHead) {
+      try {
+        const c = await HT.fetchHeadInfo(gr.W.ytd);
+        if (c !== null) {
+          D.ytdHead.c = c;
+          notices.push('成灾火灾报表取不到，已改用综合查询条目域汇总兜底');
+        }
+      } catch (e) { /* 兜底也取不到：照缺失处理，不再重试 */ }
+    }
 
     step('交叉校验并成文');
 
