@@ -717,13 +717,12 @@
         e.stopPropagation();
         if (api.onClick) api.onClick();
       }, true);
-      document.addEventListener('keydown', e => {
-        if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
-        if (!take(e)) return;
-        e.preventDefault();
-        e.stopPropagation();
-        if (api.onClick) api.onClick();
-      }, true);
+      /* 这里原本还挂了一条 document 级 keydown，把 Enter / 空格也当成"点了入口"：
+         键盘事件没有坐标，判据只能退回"矩形叠合"，而焦点落在 body 或某个大容器上时，
+         它们的矩形必然覆盖入口——于是页面上按空格/回车会被我们接走，
+         与站点的表单、按钮冲突（2026-12-07 用户反馈"快捷键冲突"）。
+         删掉它不影响键盘可用性：入口是真 `<button>`，聚焦后按 Enter/空格浏览器
+         会派发一次 click，仍然走上面这条委托（它先认 `data-ht-nav` 标记）。 */
       document.addEventListener('auxclick', e => { if (take(e)) e.stopPropagation(); }, true);
     }
 
