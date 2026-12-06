@@ -13,6 +13,7 @@ const CORE = [
   'src/data/errors.js',          // 必须在 config / http / 校验之前：它们都靠它造错
   'src/data/release.js',         // 版本与更新策略；config 的 META 从它取值
   'src/data/contract.js',        // 站点契约（地址/参数/列下标）；http 与校验都靠它
+  'src/data/templates.js',       // 文字模板数据层（默认库/组合/schema）；config 的出厂值来自它
   'src/data/config.js',
   'src/data/cloud.js',              // 云端配置同步；设置页的「云端」一组靠它，不参与出稿
   'src/data/settings-schema.js',  // 设置页结构声明；settings.js 与 verify 都读它
@@ -36,6 +37,7 @@ const UI = [
   'src/ui/sections.js',          // 段落列表 / 专注 / 折叠；panel.js 只留壳
   'src/ui/faq.js',               // 问答浮层；互斥只写在 open() 一处
   'src/ui/checks.js',            // 校验栏；缓存/筛选/展开三态自己持有
+  'src/ui/pick-view.js',     // 组合清单的纯渲染（settings 只递状态）
   'src/ui/settings.js',
   'src/ui/panel.js',
   'src/ui/sitehider.js',

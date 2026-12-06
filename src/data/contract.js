@@ -612,6 +612,28 @@
   /** 等级字段的合法取值。出现别的值说明对方加了新等级，而我们的统计会漏算 */
   const SEVERITY_VALUES = ['非轻微火灾', '轻微火灾'];
 
+  /**
+   * 「火灾等级已填」= 平台的「是否轻微火灾」筛选真正看的东西。
+   *
+   * 2026-12-06 三处窗口实测（窗口 + severity=2 与逐条字段对照）：
+   *   12-05 全天    全量 25，筛「否」3，字段判「非轻微 且 等级非空」3
+   *   12-04 18 点起 全量 22，筛「否」3，字段判 3（页面截图逐条核对：3 条同编号）
+   *   12-05 18 点起 全量 18，筛「否」1，字段判 1
+   * 而「排除待填报」这个近似只在"待填报恰好是唯一等级空的那批"时成立；
+   * 一旦有「待完善 / 审核中」的记录等级还空着，它就会多算（那天 4 对 1）。
+   *
+   * 所以等级判据放在契约层：站点改字段名时只改这里。
+   */
+  const LEVEL_FIELDS = ['fireLevel', 'fireLevelValue'];
+  function hasLevel(x) {
+    if (!x) return false;
+    for (let i = 0; i < LEVEL_FIELDS.length; i++) {
+      const v = x[LEVEL_FIELDS[i]];
+      if (v !== null && v !== undefined && String(v).trim() !== '') return true;
+    }
+    return false;
+  }
+
   /** 有效标记：接口在明细里用 isNoDamage 表示"未有效"，取数时再兜一次 */
   const NO_DAMAGE_FIELD = 'isNoDamage';
   const NO_DAMAGE_YES = '1';
@@ -740,6 +762,6 @@
     DETAIL_BODY, DETAIL_WINDOW, DETAIL_SHAPE, DETAIL_KEYS, DETAIL_FIELDS,
     TOWN_FIELD, TOWN_OUT, townOf, townOut, causeOf, causePickList, CAUSE_OPTIONS, CAUSE_UNKNOWN,
     HEAD_QUERY, INFO_QUERY, REPORT_CROSS, REPORT_STAT, REPORT_CROSS_FIELDS, reportBody, reportCrossBody, PAGE_EXPORT,
-    SEVERITY_VALUES, NO_DAMAGE_FIELD, NO_DAMAGE_YES, POLICY, EXPORT
+    SEVERITY_VALUES, LEVEL_FIELDS, hasLevel, NO_DAMAGE_FIELD, NO_DAMAGE_YES, POLICY, EXPORT
   });
 })(typeof window !== 'undefined' ? window : globalThis);

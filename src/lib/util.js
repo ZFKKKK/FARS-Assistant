@@ -218,9 +218,13 @@
     return s;
   }
 
-  /** HTML 转义（仅 UI 层用，取值来自接口与设置） */
+  /** HTML 转义（仅 UI 层用，取值来自接口与设置）
+   *  单引号也转：目前属性都用双引号，但少一个引号就是一处 XSS，
+   *  等哪天有人写成 data-x='...' 才想起来就晚了。 */
   const esc = s =>
-    String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+    String(s).replace(/[&<>"']/g, ch => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[ch]));
 
   Object.assign(HT, { pad, fmtDate, fmtTime, fmtDot, cnDay, cnFullDay, TOWN_ALIAS, shortTown, esc, townTier, TOWN_TIER });
 })(typeof window !== 'undefined' ? window : globalThis);

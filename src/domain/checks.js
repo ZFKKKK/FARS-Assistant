@@ -268,7 +268,7 @@
   function buildChecks(c, need) {
     const out = [];
     /* 第四态 note（附注）：陈述一个口径事实，不是要人处理的问题。
-       「待填报」这类事每期都有——若每次亮黄，黄的就不再等于"异常"，
+       互校差 1~2 起这类常态差若每次亮黄，黄的就不再等于"异常"，
        而且连带把摘要改成「N 项待核」、默认展开、在复制出的正文末尾挂一条
        「校验提示」。所以 note 一律 ok:true，不参与判定，也不进「仅问题」。 */
     const ck = ckOf(out);
@@ -370,25 +370,21 @@
     if (need.curFire && has(d.F) && has(d.C)) {
       /* 「一类」在两处出现：记录类型表（接处警口径）与条目统计（全部条目）。
          实测两域通常是同一批记录，本该严格相等；不等就并排摆出来——
-         正文那个「无损」正是靠这条等式才敢写成减法。 */
-      if (has(d.Jf) && has(d.Fstat) && d.Jf !== d.Fstat) {
-        ck('day.fire', '火灾扑救两处一致', false,
-          `警情分类表 ${d.Jf} 起、火灾统计表 ${d.Fstat} 起，差 ${Math.abs(d.Jf - d.Fstat)} 起；`
-          + '正文的无损数不可用于核对页面',
-          'warn');
-      }
-    }
+         正文那个「无损」正是靠这条等式才敢写成减法。
 
-    /* 处置两个来源都是 optional（综合查询汇总 → 报表 CD_01 兜底）：都拿不到时，
-       正文里车辆/人次渲染成「—」，同比退成「无法比较」。这不算错（本来就取不到），
-       但必须说出来——两个「—」摆在稿子里，使用者分不清是「当天真没处置」
-       还是「接口没给」。只在正文真的写处置时才亮。 */
-    if ((need.curHead || need.curAlarm) && c.cur.truck === null) {
-      const ts = HT.tplsAll(c.cfg).filter(t => t && t.on !== false);
-      const wantsForce = ts.some(t => /yoy\.(curTruck|curPerson)|seg:detail/.test(String(t.text || '')));
-      if (wantsForce) {
-        ck('yoy.cd', '出动力量已返回', false,
-          '两个来源均未取到出动数，正文显示「—」', 'warn');
+         但两表差几起是**结构性常态**（日结含非 119 渠道、直接录入、跨区移交），
+         所以判据不能是"不等就黄"：那样每期都亮，黄灯就不再等于异常。
+         取「差 ≥5 起 且 相对差 >10%」才提示——量级和比例同时异常，
+         才说明是拿错了域，而不是两套账本身差几起。 */
+      if (has(d.Jf) && has(d.Fstat) && d.Jf !== d.Fstat) {
+        const dfd = Math.abs(d.Jf - d.Fstat);
+        const dfr = d.Fstat ? dfd / Math.abs(d.Fstat) : 1;
+        if (dfd >= 5 && dfr > 0.1) {
+          ck('day.fire', '火灾扑救两处一致', false,
+            `警情分类表 ${d.Jf} 起、火灾统计表 ${d.Fstat} 起，差 ${dfd} 起（${(dfr * 100).toFixed(1)}%）；`
+            + '正文的无损数不可用于核对页面',
+            'warn');
+        }
       }
     }
 
@@ -398,24 +394,30 @@
        光靠"看正文像不像"不够，让它自己报出来。 */
     if (need.curHead && c.cur.truck !== null && c.cur.truckRep !== null && c.cur.truckRep > 0) {
       const r = c.cur.truck / c.cur.truckRep;
-      ck('yoy.cdmatch', '出动两源同量级', r >= 0.5 && r <= 2,
+      ck('yoy.cdmatch', '出动两源同量级', r >= 0.7 && r <= 1.4,
         `汇总 ${c.cur.truck} 辆次、报表 ${c.cur.truckRep} 辆次（相差 ${r.toFixed(2)} 倍）`
-          + (r < 0.5 || r > 2 ? '，汇总可能按全警情统计' : ''), 'warn');
+          + (r < 0.7 || r > 1.4 ? '，汇总可能按全警情统计' : ''), 'warn');
     }
 
-    /* 年度那两句的处置是**字符串**兜底（缺数时是「—」），不是 null——
-       所以上面的 curTruck 判据抓不到它，正文写「—」也没有任何提示。
-       只在模板真的用到这两个数时才亮。 */
-    if (need.ytdAlarm) {
-      const y0 = c.cur || {};
-      const ts0 = HT.tplsAll(c.cfg).filter(t => t && t.on !== false);
-      const wantsYtdForce = ts0.some(t => /ytd\.(truckTotal|personTotal)/.test(String(t.text || '')));
-      if (wantsYtdForce) {
-        const lack = [];
-        if (y0.truckTotal === '—') lack.push('车辆');
-        if (y0.personTotal === '—') lack.push('人次');
-        ck('ytd.force', '年度出动数已取到', lack.length === 0,
-          lack.length ? `年度出动的${lack.join('、')}未取到，正文显示「—」` : '车辆与人次都在', 'warn');
+    /* 出动数缺失：两个窗口各有一套兜底形态（本期是 null → 渲染「—」，
+       年度是字符串「—」），但回答的是同一个问题——**模板要的出动数没取到**。
+       所以合成一条：列清楚缺哪一项，别让同一件事占两行校验。
+       只在模板真的用到那个数时才亮，没写的句子缺数不影响正文。 */
+    {
+      const ts = HT.activeTpls(c.cfg);
+      const text = ts.map(t => String(t.text || '')).join('\n');
+      const lack = [];
+      if ((need.curHead || need.curAlarm) && c.cur.truck === null
+        && /cur\.(truck|person)|yoy\.(curTruck|curPerson)|seg:detail/.test(text)) {
+        lack.push('本期出动（两个来源均未返回）');
+      }
+      if (need.ytdAlarm && /ytd\.(truckTotal|personTotal)/.test(text)) {
+        if (c.cur.truckTotal === '—') lack.push('年度出动车辆');
+        if (c.cur.personTotal === '—') lack.push('年度出动人次');
+      }
+      if (lack.length) {
+        ck('force.miss', '正文用到的出动数已取到', false,
+          lack.join('、') + ' 未取到，正文显示「—」', 'warn');
       }
     }
 
@@ -438,6 +440,15 @@
           ? `报表成灾 ${d.C} 起、明细 0 条，可能为分页或筛选未生效`
           : `明细 ${e.count} 条`);
 
+      /* 明细请求带了 isNoDamage=0（只看成灾），响应若把这个筛选忽略了，
+         「无损」记录会混进来：成灾与等级分布都被抬高，而条数、区县加总、
+         等级加总全都仍然自洽——没有任何一条别的校验照得出来。
+         不判红：先让它说出来，人按页面核对后再决定要不要剔。 */
+      if (e.ndCount) {
+        ck('det.nd', '明细无「无损」记录', false,
+          `${e.ndCount} 条明细标为无损（isNoDamage=1），成灾与等级分布可能偏高`, 'warn');
+      }
+
       ck('det.town', '区县合计等于明细条数', e.townSum === e.count,
         `区县加总 ${e.townSum}，明细 ${e.count} 条`
           + (d.C !== null && e.count !== d.C
@@ -457,17 +468,6 @@
           ? `明细 ${e.count} 条中无一条轻微火灾，等级列可能取错`
           : `一般及以上 ${e.nMajor}，明细 ${e.count}，轻微 ${e.nMinor}`,
         levelOdd ? 'warn' : undefined);
-
-      /* 平台「是否轻微条目」这个筛选对「待填报」记录不生效（2026-11-16 实测）：
-         这几条在明细里写着「非轻微条目」，页面筛却不返回。正文按**页面口径**写，
-         把它们排除在「一般及以上」之外、差额落到轻微上——所以这不是错，
-         亮黄只是让核稿的人先看到这句，别拿页面条数来质疑正文。 */
-      if (e.pendingMajor) {
-        /* 常态项，用 note 而不是 warn：待填报每天都有一批，天天亮黄等于没亮。 */
-        ck('det.pending', '待填报记录的口径', true,
-          `${e.pendingMajor} 条待填报记录写作非轻微，页面筛选不返回；`
-          + `正文按页面口径写 ${e.nMajor} 起，差额计入轻微 ${e.nMinor} 起`, 'note');
-      }
 
       /* 「已查明 + 待查 = 明细条数」是定义出来的恒等式（待查 = 条数 − 已查明），判它没意义。
          有意义的是**一条原因都读不到**：历史上踩过一次——字段名用了
@@ -578,8 +578,8 @@
    * 报表口径互校：同一个自然日，「明细数出来的」对「报表统计数出来的」。
    *
    * 为什么单列一条：这两条路**互不依赖**——明细读记录，报表读日结
-   * （报表走 `firereport/generate` 的区域档，`isNoDamage=0` 时「条目概况」列
-   * 就是一般及以上，中心城区按 11 个区的小计相加）。两条路同时读错同一个字段
+   * （报表走 `firereport/generate` 的区域档，`isNoDamage=0` 时「合计」列
+   * 就是成灾总量，中心城区按 11 个区的小计相加）。两条路同时读错同一个字段
    * 的概率极低，所以对不上就是真有东西要查。
    *
    * 三档处置：
@@ -589,18 +589,21 @@
    *   差 ≥3 起    → 红。最常见的是报表那边 `isNoDamage` 没带（把轻微条目也算成
    *                 一般及以上），其次是中心城区名单写法没对上。
    *
-   * @param {object} m {dayText, detMajor, detCore, rptTotal, rptCore, pending}
+   * @param {object} m {dayText, detFire, detCore, rptTotal, rptCore, pending}
    */
   function reportCrossCheck(m) {
-    const dAll = m.detMajor - m.rptTotal;
+    const dAll = m.detFire - m.rptTotal;
     const dCore = m.detCore - m.rptCore;
     const big = Math.abs(dAll) > 2 || Math.abs(dCore) > 2;
     const same = dAll === 0 && dCore === 0;
     const out = [];
     const ck = ckOf(out);
-    const body = `${m.dayText} 全天：明细 ${m.detMajor} 起／报表 ${m.rptTotal} 起`
-      + `（差 ${dAll}）；中心城区 明细 ${m.detCore}／报表 ${m.rptCore}（差 ${dCore}）`
-      + (m.pending ? `；当天明细里有 ${m.pending} 条待填报` : '');
+    /* 两侧必须是同一个量：**成灾总量**（含待填报）。
+       报表「分区划分等级火灾情况统计表」在 isNoDamage=0 下「合计」那一格就是成灾，
+       明细则数全部非无损记录。曾经这里数的是「非轻微 且 非待填报」，
+       与成灾总量恒差「轻微 + 待填报」，每天必红（2026-12-05：3 对 25，差 -22）。 */
+    const body = `${m.dayText} 全天：明细 ${m.detFire} 起／报表 ${m.rptTotal} 起`
+      + `（差 ${dAll}）；中心城区 明细 ${m.detCore}／报表 ${m.rptCore}（差 ${dCore}）`;
     ck('cross.rpt', '报表口径互校', !big,
       big ? body + '。差 3 起以上，请核对报表筛选与中心城区名单写法' : body,
       big ? 'bad' : (same ? 'ok' : 'note'));

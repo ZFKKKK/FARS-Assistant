@@ -29,21 +29,19 @@
   const COL = HT.REPORT_COLS;
 
   /**
-   * 「待填报」判据。平台「是否轻微条目」这个筛选**对「待填报」的记录不生效**
-   * （2026-11-16 实测，出稿人截图确认）：它们在全量导出里明明写着「非轻微条目」，
-   * 用这个条件筛却不返回。使用者核稿是照着页面筛的，所以正文也按**页面口径**算——
-   * 待填报的排除在「一般及以上」之外，差额照老规矩落到轻微上（轻微 = 有效 − 一般及以上）。
+   * 「一般及以上」的判据 = **火灾等级已填**（`HT.hasLevel`，契约在 contract.js）。
    *
-   * 实测 11-15 那期：全量 24 条里写着非轻微的有 8 条，页面「＝否」只给 6 条，
-   * 少的九龙坡 12:53、奉节 13:30 两条状态都是待填报、金额面积户数三项全空。
-   * 出稿人定的口径就是页面那 6 起。
+   * 平台的「是否轻微火灾 = 否」筛选看的是等级，不是状态：等级还空着的记录
+   * （待填报，以及填了一半的待完善 / 审核中）都筛不出来，尽管它们在
+   * `severity` 字段里写着「非轻微火灾」。正文要跟页面口径一致，所以按等级判。
    *
-   * 定义放在模块级：正文（buildContext）与报表互校（crossOf）分属两层作用域，
-   * 而两边都要这条判据。原先只写在 buildContext 里，crossOf 取不到，
-   * 于是每次互校都抛 ReferenceError——校验栏那一行从来没出现过，
-   * 遥测里 RPT-CROSS 记的一直是「isPending is not defined」。
+   * 2026-12-06 三处窗口实测（页面筛「否」的条数 vs 逐条按等级数，完全相等）：
+   *   12-05 全天 3/3、12-04 18 点起 3/3（页面截图逐条核对同编号）、12-05 18 点起 1/1。
+   * 上一版按「排除待填报」近似，只在待填报恰好是唯一等级空的那批时成立；
+   * 一旦待完善 / 审核中 的等级也空，就会多算（那天 4 对 1）。
+   *
+   * 差额照老规矩落到轻微上（轻微 = 有效 − 一般及以上）。
    */
-  const isPending = x => String((x && x.fireStatusValue) || '').trim() === '待填报';
 
   /* 中心城区判定与平台原值区域，定义在模块级：正文（buildContext）与
    * 报表互校（runOne→crossOf）分属两层作用域，两边都要用。
@@ -464,8 +462,7 @@
        townOf 与 isCore 由 buildContext 取好传入：处置段的 lCoreN 也用 isCore，不在这里另造一份。 */
 
     const coreList = detail.filter(x => isCore(townOf(x)));
-    const majorAll = detail.filter(x => x.severity === '非轻微火灾' && !isPending(x));
-    const pendingMajor = detail.filter(x => x.severity === '非轻微火灾' && isPending(x)).length;
+    const majorAll = detail.filter(x => x.severity === '非轻微火灾' && HT.hasLevel(x));
     const nMajor = majorAll.length;
     /* ── 误差转移：轻微 = 有效 − 一般及以上 ──────────────────────
        用户定的规则（2026-11-14）：「有效条目必须对齐条目域（类型占比那句只能在
@@ -499,7 +496,7 @@
     const coreTownList = HT.countBy(coreList, townOut);
     /* 中心城区同一套：先挑出「一般及以上」（同样排除待填报），其余全算轻微。
        这样 nCoreMajor + nCoreMinor 恒等于 nCore，与上面那句的闭合方式一致。 */
-    const coreMajorAll = coreList.filter(x => x.severity === '非轻微火灾' && !isPending(x));
+    const coreMajorAll = coreList.filter(x => x.severity === '非轻微火灾' && HT.hasLevel(x));
     const coreMajorList = HT.countBy(coreMajorAll, townOut);
     const coreMinorList = HT.countBy(coreList.filter(x => coreMajorAll.indexOf(x) < 0), townOut);
     const nCore = coreList.length;
@@ -541,7 +538,7 @@
     return { detail, detailLast, detailCount, townList, townRaw, townSum, coreTownList,
       majorList, nMajor, nMinor, minorList, minorListOk, nMinorCount,
       nCore, nCoreMajor, nCoreMinor, nCoreMinorCount, coreMajorList, coreMinorList,
-      causeList, causeSum, caused, severityBlank, detOutWin, pendingMajor };
+      causeList, causeSum, caused, severityBlank, detOutWin };
   }
 
   /**
@@ -578,7 +575,7 @@
       detail, detailLast, detailCount, townList, townRaw, townSum, coreTownList,
       majorList, nMajor, nMinor, minorList, minorListOk, nMinorCount,
       nCore, nCoreMajor, nCoreMinor, nCoreMinorCount, coreMajorList, coreMinorList,
-      causeList, causeSum, caused, severityBlank, detOutWin, pendingMajor
+      causeList, causeSum, caused, severityBlank, detOutWin
     } = detailFacts(D, W, dC, isCore, townOut);
 
     /* ══ 处置与同比 ══
@@ -740,7 +737,14 @@
              两者的差 = 这一版转给轻微条目的残差。 */
           nMinorCount,
           nCore, nCoreMajor, nCoreMinor, nCoreMinorCount, coreMajorList, coreMinorList,
-          causeList, causeSum, caused, severityBlank, detOutWin, pendingMajor,
+          causeList, causeSum, caused, severityBlank, detOutWin,
+          /* 明细里本不该出现的「无损」条数：请求带了 isNoDamage=0，
+             响应若把这个筛选忽略了，无损会混进来抬高清真成灾与等级分布，
+             而条数、区县加总都还是自洽的——只有这一项能当场发现。 */
+          ndCount: (detail || []).filter(x => {
+            const v = x && x[HT.NO_DAMAGE_FIELD];
+            return String(v == null ? '' : v) === HT.NO_DAMAGE_YES;
+          }).length,
           truncated: !!detail.__truncated,
           paged: detail.__paged || '',
           pages: detail.__pages || 0,
@@ -1246,8 +1250,14 @@
         const old = byP[gr2.period];
         const cfgP = cfg2.period === gr2.period ? cfg2
           : HT.normalizeCfg(Object.assign({}, cfg2, { period: gr2.period }));
+        /* 没传 newW 时按**原来那一刻**重算窗口，不能按 `new Date()`：
+           否则给前几天的稿子改一句措辞、点保存，日期会跳到"今天"，
+           正文里「截至 X 月 X 日 18 时」与数字不再对应（2026-12-06 用例抓到的）。
+           W 不存 base，但 `W.cur.e` 就是基准时间的前一秒。 */
+        const baseAt = (old && old.W && old.W.cur && old.W.cur.e)
+          ? new Date(old.W.cur.e.getTime() + 1000) : new Date();
         const w2 = (newW && newW.period === gr2.period) ? newW
-          : HT.buildWindows(new Date(), cfgP, gr2.period);
+          : HT.buildWindows(baseAt, cfgP, gr2.period);
         /* 这一轮取过的周期：用那批数重算事实；没取过的：need 传空对象，
            buildContext 不因缺数据拦稿，字段渲染成〔未取到〕。 */
         const c2 = old
@@ -1304,17 +1314,28 @@
       ]).then(res => {
         const rows = res[0] || [];
         const rpt = res[1] || {};
-        const maj = rows.filter(x => x.severity === '非轻微火灾' && !isPending(x));
+        /* 与报表同一口径：数**成灾总量**，不是「一般及以上」。
+           2026-12-05 实测：明细 25 条（轻微 13 / 非轻微 12，其中待填报 9 条），
+           报表「合计」也是 25 —— 两边本来就对得上。
+           旧写法拿「非轻微 且 非待填报」去比（12 − 9 = 3），恒差
+           「轻微数 + 待填报数」，每天必红并且锁住复制。
+           待填报记录在明细里、等级已写「非轻微」，日结报表把它们也算在内，
+           所以这里既不按等级筛、也不排待填报；只把标成「无损」的行剔掉
+           （请求带了 isNoDamage=0，正常情况下一条都不该有）。 */
+        const ndField = HT.NO_DAMAGE_FIELD;
+        const fireRows = rows.filter(x => {
+          const v = x && x[ndField];
+          return String(v == null ? '' : v) !== HT.NO_DAMAGE_YES;
+        });
         let rptCore = 0;
         const by = rpt.byTown || {};
         Object.keys(by).forEach(n => { if (isCore(n)) rptCore += by[n]; });
         return HT.reportCrossCheck({
           dayText,
-          detMajor: maj.length,
-          detCore: maj.filter(x => isCore(townOf(x))).length,
+          detFire: fireRows.length,
+          detCore: fireRows.filter(x => isCore(townOf(x))).length,
           rptTotal: rpt.total || 0,
-          rptCore,
-          pending: rows.filter(x => isPending(x)).length
+          rptCore
         });
       });
     };

@@ -176,145 +176,13 @@
    * 每段用到的数据源与改造前完全一致（brief 5 个、day 2 个、detail 5 个、ytd 2 个），
    * 模板等价性比对 会比对整段文字，verify 会核对取数计划。
    */
-  const DEFAULT_TEMPLATES = [
-    {
-      id: 't-brief', title: '每日警情数据', on: true, period: 'day',
-      text: '警情信息：截至{{f:win.cur.e|cnDay}}{{f:win.anchor.text|pointCn}}，全市消防救援队伍共接处警{{f:ytd.T|num}}起' +
-        '（其中火灾扑救{{f:ytd.F|num}}起，占比{{f:ytd.uF|num}}%，其中成灾火灾{{f:ytd.C|num}}起，占比{{f:ytd.uC|num}}%，' +
-        '无损火警{{f:ytd.N|num}}起，占比{{f:ytd.uN|num}}%；抢险救援{{f:ytd.Q|num}}起，占比{{f:ytd.uQ|num}}%，' +
-        '社会救助及其他{{f:ytd.O|num}}起，占比{{f:ytd.uO|num}}%），{{f:ph.cur.casualty|raw}}' +
-        '同比{{f:ph.yoy.year|num}}年，警情起数{{f:ytd.yoyQ|raw}}，' +
-        /* 人数结句与人数同比都是"设置页填数、句子由程序拼"（1.8.0）。
-           ph.casualty 按人数在四种措辞里挑一句；ph.casYoyX 用设置页那四个数字
-           拼成「，伤人数同比减少3人（下降2.1%），亡人数同比增加1人」。
-           想自己写句子，把这两个标签换成
-           「条目造成{{f:cur.hurt|num}}人受伤，{{f:cur.dead|num}}人死亡。」即可——
-           措辞归模板，数字仍归设置页。 */
-        '成灾火灾{{f:ph.yoy.fire|raw}}{{f:ph.yoy.casualty|raw}}。\n' +
-        '{{f:win.cur.range|rangeFull}}，队伍共处置警情{{f:cur.T|num}}起' +
-        '（火灾扑救{{f:cur.F|num}}起，其中成灾火灾{{f:cur.C|num}}起，无损火灾{{f:cur.N|num}}起）。' +
-        '中心城区共发生成灾火灾{{f:cur.det.nCore|num}}起{{f:ph.cur.coreTown|raw}}。'
-    },
-    {
-      id: 't-day', title: '每日一句', on: true, period: 'day',
-      text: '{{f:win.cur.range|rangeFull}}，全市共发生成灾火灾{{f:cur.C|num}}起' +
-        '{{f:ph.cur.town|raw}}{{f:ph.cur.cause|raw}}。'
-    },
-    {
-      id: 't-detail', title: '全市火灾情况', on: true, period: 'day',
-      /* 段首的日期就是这个日期标签，写法由标签决定（点标签能改），不必回设置页。
-         默认写全「2026年11月14日」：统计报告「条目整体概况」那一句就是全写，
-         稿子与平台逐字对得上，核稿时不用在脑子里换算。不要日期就把标签删掉。 */
-      text: '{{f:win.cur.e|cnFullDay}}，全市共发生成灾火灾{{f:cur.C|num}}起{{f:ph.cur.type|raw}}。' +
-        '出动消防车{{f:cur.truck|num}}辆次、消防指战员{{f:cur.person|num}}人次，' +
-        /* 这个百分比是**全市总条目**起数同比（curAlarm 的 HZ_01[6] + 原文方向）。
-           2026-11-16 用户裁定口径：这句跟在处置后面，但比的既不是处置、也不是有效，
-           是全市总条目。平台原文模板就是「共统计条目X起…同比去年，条目起数下降X%」，
-           不传 isNoDamage 的那一行才是它。
-           · 最初写成动同比（车次 ÷ 去年同日车次）——统计报告里没有这个数；
-           · 后来改成有效同比（curFire 的 HZ_01[6]）——口径又小了一档。
-           两个都仍是可选字段（{{f:cur.yoyTruckText|raw}} / {{f:cur.yoyFireText|raw}}），需要就手插。 */
-        '与去年同比{{f:cur.yoyAllFireText|raw}}。' +
-        '其中一般及以上等级火灾{{f:cur.det.nMajor|num}}起{{f:ph.cur.major|raw}}，' +
-        /* 全市这句只报轻微火灾的**起数**，分布留给下面中心城区那句（2026-11-27 用户裁定）：
-           平台原文里那串区县分布是**中心城区**的（`ph.cur.coreMinor`），挂在全市句尾
-           既与下一句重复，又把中心城区的分布说成全市的。 */
-        '轻微火灾{{f:cur.det.nMinor|num}}起。' +
-        '中心城区共发生成灾火灾{{f:cur.det.nCore|num}}起，与去年同比{{f:cur.yoyCoreText|raw}}，' +
-        '其中一般及以上等级火灾{{f:cur.det.nCoreMajor|num}}起{{f:ph.cur.coreMajor|raw}}，' +
-        '轻微火灾{{f:cur.det.nCoreMinor|num}}起{{f:ph.cur.coreMinor|raw}}。' +
-        '市委、市政府等敏感单位周边今日未发生火灾事故。'
-    },
-    {
-      id: 't-ytd', title: '每日主官数据', on: true, period: 'day',
-      text: '今年以来，全市消防救援队伍共接处警{{f:ytd.T|num}}起【其中火灾扑救{{f:ytd.F|num}}起，' +
-        '占比{{f:ytd.uF|num}}%；抢险救援{{f:ytd.Q|num}}起，占比{{f:ytd.uQ|num}}%；' +
-        '社会救助{{f:ytd.S|num}}起，占比{{f:ytd.uS|num}}%；安保勤务{{f:ytd.A|num}}起，占比{{f:ytd.uA|num}}%；' +
-        '虚假警{{f:ytd.X|num}}起，占比{{f:ytd.uX|num}}%】。' +
-        '接处警起数{{f:ytd.yoyQ|raw}}，共出动车辆{{f:ytd.truck|raw}}辆次，出动{{f:ytd.person|raw}}人次。' +
-        '无损火警{{f:ytd.N|num}}起，占火灾扑救的比例为{{f:ph.ytd.pctN|raw}}%。'
-    }
-  ];
+  /* 模板数据层已拆到 src/data/templates.js（schema + 默认库 + 组合）。
+     这里只留引用：模板正文是**内容**，不该和取数逻辑待在同一个文件里。 */
+  const DEFAULT_TEMPLATES = HT.DEFAULT_TEMPLATES;
+  const DEFAULT_WEEK_TEMPLATES = HT.DEFAULT_WEEK_TEMPLATES;
+  const DEFAULT_LIB = HT.DEFAULT_LIB;
+  const DEFAULT_COMBOS = HT.DEFAULT_COMBOS;
 
-  /**
-   * 周报的两段（1.12.0）。与每日那四段是**两套模板**，不是一套里的两段：
-   * 周报只报本周与本年两句，每日要报当日处置、分布、原因、等级，混在一张清单里
-   * 会让人每次出稿都要先把不相干的那几段关掉。
-   *
-   * 口径与每日一致的地方：本年段的成灾同比用去年**补录前**的累计（{{f:ph.yoy.fire|raw}}），
-   * 伤亡数字与同比取设置页（{{f:ph.cur.casualty|raw}} / {{f:ph.yoy.casualty|raw}}）。
-   * 只属于周报的两句：全市口径的伤亡结句（{{f:ph.cur.casualtyCity|raw}}）与
-   * 不带百分比的伤亡同比（{{f:ph.yoy.casualty|plain}}，人数之间用顿号）。
-   * 数字与每日那句是**同一套**——一期只出一份组合，伤亡本来就只有一组数。
-   */
-  const DEFAULT_WEEK_TEMPLATES = [
-    {
-      id: 'w-week', title: '本周警情数据', on: true, period: 'week',
-      text: '▲本周警情数据（{{f:win.cur.range|rangeFull}}），全市消防救援队伍共接处警{{f:cur.T|num}}起' +
-        '（火灾扑救{{f:cur.F|num}}起，占比{{f:cur.uF|num}}%，其中成灾火灾{{f:cur.C|num}}起，' +
-        '占比{{f:cur.uC|num}}%，无损火警{{f:cur.N|num}}起，占比{{f:cur.uN|num}}%；' +
-        '抢险救援{{f:cur.Q|num}}起，占比{{f:cur.uQ|num}}%，社会救助及其他{{f:cur.O|num}}起，' +
-        '占比{{f:cur.uO|num}}%），{{f:ph.cur.casualty|raw}}' +
-        '同比{{f:ph.yoy.year|num}}年，警情起数同比{{f:cur.yoyQ|raw}}，成灾火灾{{f:cur.yoyC|raw}}' +
-        '{{f:ph.yoy.casualty|raw}}。'
-    },
-    {
-      id: 'w-ytd', title: '本年警情数据', on: true, period: 'week',
-      text: '▲本年警情数据。截至{{f:win.cur.e|cnDay}}{{f:win.anchor.text|pointCn}}，全市消防救援队伍共接处警{{f:ytd.T|num}}起' +
-        '（其中火灾扑救{{f:ytd.F|num}}起，占比{{f:ytd.uF|num}}%，其中成灾火灾{{f:ytd.C|num}}起，' +
-        '占比{{f:ytd.uC|num}}%，无损火警{{f:ytd.N|num}}起，占比{{f:ytd.uN|num}}%；' +
-        '抢险救援{{f:ytd.Q|num}}起，占比{{f:ytd.uQ|num}}%，社会救助及其他{{f:ytd.O|num}}起，' +
-        '占比{{f:ytd.uO|num}}%），{{f:ph.cur.casualty|raw}}' +
-        '同比{{f:ph.yoy.year|num}}年，警情起数{{f:ytd.yoyQ|raw}}，成灾火灾{{f:ph.yoy.fire|raw}}' +
-        '{{f:ph.yoy.casualty|raw}}。'
-    }
-  ];
-
-  /* ── 文字模板库（1.14.0）────────────────────────────────────
-     一层是"字怎么写"，一层是"这一期用哪几段"——两件事在两页里各管各的：
-
-       文字模板  单段文字（{id, title, period, on, text}）——编辑器里那张卡片，
-                 开关 / 编辑 / 增删都在「文字模板」页
-       简报组合  一个名字 + 一个主周期 + **一串模板 id**（有序），
-                 组合 / 排序 / 加减在「简报组合」页
-
-     两页而不是一页（1.14.0 拆开）：原来一张卡片同时长在组合里，想改一句话
-     得先想清楚"我在改哪份组合里的这一段"；同一段文字在日报与周报里各是一份，
-     改一处还得记得去另一处再改一遍。拆开之后文字只写一份，组合只回答
-     "接哪几段、谁在前"——与用户的原话一致：「组合只负责在不同方案里，
-     组合、排序、加减已有的文字模板」。
-
-     **库是日 / 周共用的一份**：出厂六条（四条当日 + 两条本周）。日报组合引用
-     那四条，周报引用全部六条。这是"文字只写一遍"的前提，代价是改一条会同时
-     改到所有用到它的组合——这正是集中管理要的效果，不是副作用。
-
-     **时间归模板，不归组合（1.16.0）**：同一段文字接进几份组合，
-     取的就是同一段数——"这段话按什么窗口取数"是模板自己的属性（period），
-     在编辑器那张卡片上直接选（当日 / 本周 / 本月 / 本季 / 本年）。
-     以前周期放在组合上，同一段接进日、周两个组合会各取各的窗，
-     出处不同结果不同，核稿时对不上账。
-
-     组合的 period 降级为**主周期**，只管两件导航上的事：标题栏页签的归属、
-     新接段落的默认周期建议——不再改写任何一段的取数口径。周组合接当日段，
-     那几段就真的取当日，与它在日报里长得一模一样。
-
-     **老配置迁移**：模板没写过 period 时按"引用它的组合"反推——
-     只有唯一周期就取它；被日、周两个组合同时引用的，固定为当日
-     （日组合排在前面，出厂那四段当日文字的意图本来就是"报当日"）。
-     推不出（没人引用）回落 day。 */
-  const DEFAULT_LIB = DEFAULT_TEMPLATES.concat(DEFAULT_WEEK_TEMPLATES)
-    .map(t => ({ id: t.id, title: t.title, period: t.period, on: t.on, text: t.text }));
-
-  const DEFAULT_COMBOS = [
-    { id: 'c-day', name: '日常简报', period: 'day', ids: DEFAULT_TEMPLATES.map(t => t.id) },
-    {
-      /* 周报 = 本周两段 + 当日四段：周日与周一这两天既要报本周、也要报当日，
-         这是原来的手工流程，也是旧「周方案接周套件 + 日套件」的结果。
-         两段周报文字在前、四段当日文字在后，与旧拼接顺序逐段一致。 */
-      id: 'c-week', name: '周报', period: 'week',
-      ids: DEFAULT_WEEK_TEMPLATES.concat(DEFAULT_TEMPLATES).map(t => t.id)
-    }
-  ];
 
   /* ── 界面参数（1.12.16）──────────────────────────────────────
      设置页左侧分类树、标题栏的日 / 周开关、导出菜单、查询图标和
@@ -1003,6 +871,17 @@
    *  不是当前这一份组合当前接的那几段。库是共用的一份，正好是这个问题。 */
   const tplsAll = cfg => libOf(cfg).map(t => Object.assign({}, t));
 
+  /**
+   * 「本期真正出正文的段落」——库里有、且没被「本期停用」（`on === false`）。
+   *
+   * 判据只此一份。`on` 与「组合接哪几段」是**正交**的两件事：停了仍然留在
+   * 组合里（顺序不动），只是这一期不出。所以凡是要算"几段在生效"、
+   * "第一段是谁"的地方都调这里，别再各自写一遍 `filter(t => t.on !== false)`
+   * ——散在四处的后果是多一处就会有一处漏改，表现成"设置页说 4 段、正文出 3 段"。
+   */
+  const activeOf = list => (Array.isArray(list) ? list : []).filter(t => t && t.on !== false);
+  const activeTpls = cfg => activeOf(tplsAll(cfg));
+
   /** 这一期的周期（导出文件名与校验口径用它）。
    *  一个组合只有一种周期，所以这里恒为一个值；留着这个函数是因为
    *  report.meta 与导出都按"可能多个"在读。 */
@@ -1225,6 +1104,9 @@
          那边截一刀，遇到超长 id 就会两边不一致，那个用户的模板会静默变回出厂。
          只设一个上限防超长脏数据。 */
       let id = String(o.id || ('u' + (i + 1))).slice(0, 64);
+      /* 原型键当 id 会污染 cfgOf（见 importCfg 的注释）：换成安全的默认名，
+         用户的档案内容不丢，只是名字不再是那个特殊串。 */
+      if (id === '__proto__' || id === 'constructor' || id === 'prototype') id = 'u' + (i + 1);
       while (seen[id]) id = id + '_' + i;
       seen[id] = true;
       const name = String(o.name == null ? '' : o.name).trim().slice(0, 16) || ('用户' + (i + 1));
@@ -1363,8 +1245,15 @@
     if (!list.length) list.push({ id: DEFAULT_PROFILE.id, name: DEFAULT_PROFILE.name });
 
     const cfgOf = {};
+    /* 原型键必须挡掉：`cfgOf['__proto__'] = {...}` 不是加一个档案，
+       而是**换掉这份对象的原型**——之后任何 `cfgOf[x]` 都可能从原型上取到
+       别人写的字段（导入的是云端包，来路不可控）。
+       注意不能写成 `{ __proto__: 1 }` 再用 hasOwnProperty 查：那个字面量
+       设的是原型，键根本不存在。 */
+    const BAD_KEYS = ['__proto__', 'constructor', 'prototype'];
     Object.keys(o.cfgOf).forEach(k => {
       if (!o.cfgOf[k]) return;
+      if (BAD_KEYS.indexOf(k) >= 0) return;
       cfgOf[String(k).slice(0, 64)] = normalizeCfg(o.cfgOf[k]);
     });
     /* 名单里的每个人都要有配置，否则切过去是一片空白 */
@@ -1406,7 +1295,7 @@
     blocksToText, exportColsOf,
     normComboName, normCombos, normCombo, combosFromLegacy, libFromCombos,
     combosOf, comboOf, normPick, combosAll, comboTpls, libOf, normIds,
-    tplsAll, setsOf,
+    tplsAll, activeOf, activeTpls, setsOf,
     loadCfg, saveCfg,
     resetTemplates, exportCfg, importCfg, storageInfo
   });

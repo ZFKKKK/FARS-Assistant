@@ -789,7 +789,7 @@
     /** 这一份组合接的模板（顺序即出稿顺序）。库里已删掉的 id 自动跳过 */
     const pickTpls = c => ((c && c.ids) || []).map(libOf).filter(Boolean);
     /** 接了几段"开着的"：关掉的段不进稿子，所以计数只算开着的那些 */
-    const segN = c => pickTpls(c).filter(t => t.on !== false).length;
+    const segN = c => HT.activeOf(pickTpls(c)).length;
 
     function newCid() {
       return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4);
@@ -879,41 +879,10 @@
      *  移出。关掉的模板照样列出来但标「已停用」：它还在接法里，只是这一期
      *  不进稿子，直接藏掉会让人以为"我明明加过"。 */
     function renderPick() {
-      if (!pickBox) return;
+      /* 画法在 ui/pick-view.js：这里只把当前状态递过去。
+         状态与视图分开后，改列表样式不必读一遍保存逻辑。 */
       const c = comboOf(curCid);
-      const ids = (c && c.ids) || [];
-      const rows = ids.map((id, i) => {
-        const t = libOf(id);
-        const off = !t || t.on === false;
-        /* 每行标出这段自己的取数粒度（1.16.0）：时间归模板，同一份组合里
-           当日段与本周段并存是正常状态——不标出来，"为什么这句是本周那句是当日"
-           就得去猜。认不出回落「当日」，与 normLib 的兜底一致。 */
-        const perCn = (t && HT.periodMeta && HT.isPeriod(t.period))
-          ? HT.periodMeta(t.period).win : '当日';
-        return '<li class="st-pitem' + (off ? ' is-off' : '') + '" data-tid="' + esc(id) + '">' +
-          '<span class="st-pick">' +
-          '<span class="st-pn">' + (i + 1) + '</span>' +
-          '<span class="st-pname">' + esc(t ? t.title : '（库中已没有这一段）') + '</span>' +
-          '<span class="st-pmeta">' + esc(perCn) + '</span>' +
-          (off ? '<span class="st-pmeta">已停用</span>' : '') +
-          '</span>' +
-          '<span class="st-pacts">' +
-          '<button class="st-pb" type="button" data-act="pickUp" data-tid="' + esc(id) + '"' +
-          (i === 0 ? ' disabled' : '') + ' aria-label="上移">' + HT.ICON.arrowUp + '</button>' +
-          '<button class="st-pb" type="button" data-act="pickDown" data-tid="' + esc(id) + '"' +
-          (i === ids.length - 1 ? ' disabled' : '') + ' aria-label="下移">' + HT.ICON.arrowDown + '</button>' +
-          '<button class="st-pb" type="button" data-act="pickOut" data-tid="' + esc(id) + '"' +
-          ' aria-label="从本组合移出">' + HT.ICON.x + '</button>' +
-          '</span></li>';
-      }).join('');
-      const rest = lib.filter(t => ids.indexOf(t.id) < 0);
-      pickBox.innerHTML =
-        '<div class="st-plan-hd"><span class="st-k">本组合接的段</span>' +
-        '<span class="st-pmeta">' + ids.length + ' 段 · 文字模板共 ' + lib.length + ' 条</span></div>' +
-        (rows ? '<ol class="st-plist">' + rows + '</ol>' : '<p class="st-hint">这一段还什么都没接。</p>') +
-        '<div class="st-addrow"><button class="st-btn" type="button" data-act="pickAdd"' +
-        (rest.length ? '' : ' disabled') + '>' +
-        (rest.length ? '添加段落' : '库里没有可加的模板') + '</button></div>';
+      HT.renderPickList({ box: pickBox, ids: (c && c.ids) || [], lib: lib });
     }
 
     /** 换一份组合来看：只换清单，编辑器那边动都不动（它装的是库） */
@@ -1096,6 +1065,16 @@
         msg(r.tooLong.map(x => `${x.title}已 ${x.n} 字，上限 ${HT.TPL_MAX} 字，请删减后再保存`).join('；'));
         return false;
       }
+      /* 结构性问题也挡在保存之前（1.16.3，schema 在 data/templates.js）：
+         id 重复、组合引用了不存在的段落、周期非法——这些存进去以后，
+         要等到出稿时才以"少了一段""周期回落成日"的形式显形，事后极难定位。 */
+      if (HT.validateLib) {
+        const v = HT.validateLib(r.cfg.tpls, r.cfg.combos, HT.isPeriod);
+        if (!v.ok) {
+          msg('配置有问题，未保存：' + v.errors.slice(0, 2).join('；'));
+          return false;
+        }
+      }
       /* 改名不在这里做：它有自己的确认/取消，点了立刻生效。
          混进"保存"会造成两种时序——先改名再保存，中途失败就出现"名字变了、配置没存"。 */
       let ok = false;
@@ -1182,7 +1161,7 @@
       if (combos.length >= HT.MAX_COMBOS) { msg('最多 ' + HT.MAX_COMBOS + ' 份组合'); return; }
       libStash();
       const n = combos.length + 1;
-      const first = lib.filter(t => t.on !== false)[0] || lib[0];
+      const first = HT.activeOf(lib)[0] || lib[0];
       const cur = comboOf(curCid);
       const c = {
         id: newCid(),

@@ -35,6 +35,14 @@
   const TIMEOUT = 8000;
 
   /**
+   * 响应体上限（2026-12-06 安全审计）。配置包正常几 KB～几十 KB，
+   * 2 MB 已经给了十倍余量。没有上限时，服务端（或被劫持的链路）回一个
+   * 超大 JSON 就能把扩展卡住、把 chrome.storage 撑爆。
+   */
+  const MAX_BODY = 2 * 1024 * 1024;
+
+
+  /**
    * 读响应体。两种取法都认：真实 Response 同时有 json() 与 text()，
    * 而手工构造的 Response-like（离线测试、verify 的桩）通常只实现其一。
    * 这不是为测试让步——"能读出来一个对象"本来就是这一层的全部要求。
@@ -47,6 +55,10 @@
     }
     if (typeof r.text === 'function') {
       return Promise.resolve().then(() => r.text()).then(t => {
+        /* 先量长度再解析：解析本身就要吃掉这份内存 */
+        if (typeof t === 'string' && t.length > MAX_BODY) {
+          return { ok: false, detail: '响应过大（' + Math.round(t.length / 1024) + ' KB）' };
+        }
         try { return { ok: true, data: JSON.parse(t) }; }
         catch (e) { return { ok: false, detail: '返回的不是 JSON' }; }
       }, e => ({ ok: false, detail: String((e && e.message) || e) }));

@@ -320,7 +320,7 @@
 
   function buildSegments(cfg, ref) {
     const tpls = tplListOf(cfg, ref);
-    return tpls.filter(t => t.on !== false).map((t, i) => {
+    return HT.activeOf(tpls).map((t, i) => {
       const text = String(t.text == null ? '' : t.text);
       return {
         i,
