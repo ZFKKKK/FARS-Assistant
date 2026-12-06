@@ -927,6 +927,16 @@
     });
     cfg.tpls = normLib(rawLib || libFromCombos(rawCombos), tplUpgrade, byId);
     cfg.combos = normCombos(rawCombos, cfg.tpls);
+    /* 2026-12-07 用户裁定「丢弃」：老配置里的组合一律按新口径归一——
+       段名改白/周，缺夜就补一份（夜班四段来自出厂）。 */
+    if (HT.DEFAULT_NIGHT_TEMPLATES) {
+      const hasNight = cfg.combos.some(x => x.period === 'night');
+      if (!hasNight) {
+        cfg.tpls = cfg.tpls.concat(HT.DEFAULT_NIGHT_TEMPLATES.map(t => Object.assign({}, t)));
+        cfg.combos.push({ id: 'c-night', name: '夜', period: 'night', ids: HT.DEFAULT_NIGHT_TEMPLATES.map(t => t.id) });
+      }
+      cfg.combos.forEach(x => { if (x.period === 'day') x.name = '白'; if (x.period === 'week') x.name = '周'; });
+    }
     cfg.pick = normPick(c && c.pick, cfg.combos);
     /* 老键全删：留着会被下次 saveCfg 原样写回去，然后某天又被读出来用一遍。
        templates / weekTemplates 曾经是"与组合里那份同一个数组"的派生视图，
