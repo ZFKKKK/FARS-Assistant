@@ -1065,7 +1065,7 @@
         msg(r.tooLong.map(x => `${x.title}已 ${x.n} 字，上限 ${HT.TPL_MAX} 字，请删减后再保存`).join('；'));
         return false;
       }
-      /* 结构性问题也挡在保存之前（1.16.6，schema 在 data/templates.js）：
+      /* 结构性问题也挡在保存之前（1.16.7，schema 在 data/templates.js）：
          id 重复、组合引用了不存在的段落、周期非法——这些存进去以后，
          要等到出稿时才以"少了一段""周期回落成日"的形式显形，事后极难定位。 */
       if (HT.validateLib) {

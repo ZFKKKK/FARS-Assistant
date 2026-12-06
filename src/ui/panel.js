@@ -390,18 +390,20 @@
       paintMarkState();
       const has = hasText();
       const bad = (lastRun && lastRun.summary && lastRun.summary.failed) || 0;
-      const gCopy = has && !bad;
+      /* 复制只看"有没有字"：校验红项只落成附注与后缀，不再把出口关掉
+         （2026-12-07 用户裁定：校验项本身可能出错，不能让它拦住拿走稿子）。 */
+      const gCopy = has;
       const gExp = has;
       btnCopy.classList.toggle('is-off', !gCopy);
       btnCopy.setAttribute('aria-disabled', gCopy ? 'false' : 'true');
       btnCopy.title = !has ? '生成一次后才能用'
-        : (bad ? `${bad} 项待核，核对后再用` : TIP_COPY);
+        : (bad ? `${TIP_COPY}（校验有 ${bad} 项待核，附注会随正文带上）` : TIP_COPY);
       btnExp.classList.toggle('is-off', !gExp);
       btnExp.setAttribute('aria-disabled', gExp ? 'false' : 'true');
       btnExp.title = !has ? '生成一次后才能用'
         : (bad ? `${TIP_EXP}（校验有 ${bad} 项待核，文件名会带「待核」标记）` : TIP_EXP);
     }
-    const gated = () => !hasText() || !!(lastRun && lastRun.summary && lastRun.summary.failed);
+    const gated = () => !hasText();
 
     /* ── 界面手感（1.12.16）────────────────────────────────
        五颗控件的参数存在 cfg.ui（默认值见 config.js 的 UI_PARAMS），
@@ -1560,9 +1562,9 @@
           setFoot(SN('done'), 'warn',
             `${tm} 查询 · 报表口径互校有 1 项对不上，请核对后再上报`);
         }
-        /* 互校结果会改 summary.failed，复制/导出的可用性跟着变（gated() 读的就是它）。
-           必须在这里补一次按钮态刷新：只刷校验栏的话，按钮还亮着，
-           点击入口却因为红项静默拒做——"看着能点、点了没反应"就是这么来的
+        /* 互校结果会改 summary.failed，按钮的提示语与「待核」后缀跟着变（可用性不再看它）。
+           必须在这里补一次按钮态刷新：只刷校验栏的话，title 与后缀还停在上一版，
+           读的人会以为校验没过（红项已不再拦点击，见 gated）。
            （2026-12-01 用户报；修好 isCore、互校真能回来后才暴露）。 */
         refreshGates();
       }).catch(e => {
@@ -1661,7 +1663,7 @@
       if (nbHTML) outBox.insertAdjacentHTML('afterbegin', nbHTML);
       lastRun.items = items;
       /* 重排会重算校验（1.16.0 混周期后尤其如此：新接段落属于没取过的周期
-         会多出「未取到」的红项）。summary 是 gated() 的依据，必须同步回 lastRun，
+         会多出「未取到」的红项）。summary 是校验栏与待核后缀的依据，必须同步回 lastRun，
          否则校验栏与导出按钮各说各话——重排前红、重排后绿，按钮还灰着。 */
       if (res.checks) {
         lastRun.checks = res.checks;
