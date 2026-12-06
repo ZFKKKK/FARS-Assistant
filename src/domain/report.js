@@ -324,10 +324,15 @@
        「无损」在条目域是靠 fireType=19 单独切出来的一个域，这条没变。 */
     const dFh = dHz01A ? HT.numOrNull(dHz01A.values[COL.HZ_01.total]) : null;
     const dJf = dJq04 ? HT.numOrNull(dJq04.values[COL.JQ_04.fire]) : null;
+    /* JQ_01 [7]「其中一类」与 JQ_04 [3]「一类」是**同一个口径**（火灾扑救，
+       接处警记录域）。HZ_01 [2] 是成灾（有效起数）——与火扑不是一回事：
+       两者恒差「非成灾火警」那部分。2026-12-07 出稿人指出这条后核对确认，
+       拿成灾去比火扑会让「火灾扑救两处一致」几乎每期亮黄。 */
+    const dJ1 = dJq01 ? HT.numOrNull(dJq01.values[COL.JQ_01.fire]) : null;
     const dC = dHz01B ? num(dHz01B.values[COL.HZ_01.total]) : null;
     const dF = dJf !== null ? dJf : dFh;
     const dN = (dF !== null && dC !== null) ? dF - dC : null;
-    return { dJq01, dHz01A, dHz01B, dJq04, dCd01, dHz21, dT, dFh, dJf, dC, dF, dN };
+    return { dJq01, dHz01A, dHz01B, dJq04, dCd01, dHz21, dT, dFh, dJf, dJ1, dC, dF, dN };
   }
 
   /**
@@ -564,7 +569,7 @@
       repTruck, repPerson, hTruck, hPerson
     } = ytdFacts(D, W);
     const c = curFacts(D, need);
-    const { dJq01, dHz01A, dHz01B, dJq04, dCd01, dHz21, dT, dFh, dJf, dC, dF, dN } = c;
+    const { dJq01, dHz01A, dHz01B, dJq04, dCd01, dHz21, dT, dFh, dJf, dJ1, dC, dF, dN } = c;
     const {
       dQ, dS, dA, dX, dO, wuF, wuQ, wuO, wuC, wuN,
       dDead, dHurt, wYoyQ, wCLast, wCasSrc, wYoyC
@@ -726,7 +731,7 @@
         period: W.period,
         /* Fstat / Jf 只给 checks 用：两者相等是「无损 = 火扑 − 有效」成立的前提。
            CLast 是成灾同比的分母，casSrc 记它从哪来。 */
-        Fstat: dFh, Jf: dJf, CLast: wCLast, casSrc: wCasSrc,
+        Fstat: dFh, Jf: dJf, J1: dJ1, CLast: wCLast, casSrc: wCasSrc,
         det: {
           list: detail, count: detailCount,
           /* townList 是**正文写法**（渝北/江北已并成两江）；townRaw 是平台原值，
