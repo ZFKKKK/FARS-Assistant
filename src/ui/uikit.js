@@ -228,14 +228,12 @@
     const slot = 100 / n;
     const on = (slot * 0.3).toFixed(2);
     const off = (slot * 0.7).toFixed(2);
+    /* 2026-12-07 用户反馈：虚线圈看不出是“查询”，换成一枚放大镜。
+       状态（对勾/叉）仍用原来的两条 path，只在对应 state 下显示。 */
     return '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" class="ht-mark"' +
-      ' style="--mk-arc:' + (arc * 100).toFixed(2) + ' ' + ((1 - arc) * 100).toFixed(2) +
-      ';--mk-fill:' + fo + '">' +
-      '<circle class="mk-track" cx="12" cy="12" r="' + r.toFixed(2) + '" stroke-width="' + sw +
-      '" transform="rotate(-90 12 12)"></circle>' +
-      '<circle class="mk-ring" cx="12" cy="12" r="' + r.toFixed(2) + '" stroke-width="' + sw +
-      '" pathLength="100" stroke-dasharray="' + on + ' ' + off +
-      '" transform="rotate(-90 12 12)"></circle>' +
+      ' style="--mk-fill:' + fo + '">' +
+      /* 2026-12-07 用户裁定：不要放大镜，就要一个**实心圆**。 */
+      '<circle class="mk-dot" cx="12" cy="12" r="7" stroke="none" fill="currentColor"></circle>' +
       '<path class="mk-ck" d="M7.5 12.25 10.5 15.25 16.75 8.75" pathLength="1" stroke-width="' + sw + '"></path>' +
       '<path class="mk-x" d="M8.5 8.5 15.5 15.5M15.5 8.5 8.5 15.5" pathLength="1" stroke-width="' + sw + '"></path>' +
       '</svg>';

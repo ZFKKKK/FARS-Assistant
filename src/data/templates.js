@@ -71,6 +71,13 @@
     }
   ];
 
+  var DEFAULT_NIGHT_TEMPLATES = [
+    { id: 'n-fire', title: '夜·火灾扑救', on: true, period: 'night', text: '火灾扑救：总数{{f:cur.F|num}}起；出动车辆{{f:cur.truck|num}}次；出动飞机0架次；出动人员{{f:cur.person|num}}人次；死亡人数{{f:cur.dead|num}}人；受伤人数{{f:cur.hurt|num}}人；营救被困人员{{f:cur.det.rescued|num}}人；疏散人员{{f:cur.det.evacuated|num}}人。' },
+    { id: 'n-rescue', title: '夜·抢险救援', on: true, period: 'night', text: '抢险救援：起数{{f:cur.Q|num}}起；出动车辆{{f:cur.det.dispOf.rescue.truck|num}}次；出动飞机0架次；出动人员{{f:cur.det.dispOf.rescue.person|num}}人次；死亡人数{{f:cur.dead|num}}人；受伤人数{{f:cur.hurt|num}}人；营救被困人员{{f:cur.det.rescued|num}}人；疏散人员{{f:cur.det.evacuated|num}}人。' },
+    { id: 'n-other', title: '夜·其他', on: true, period: 'night', text: '其他：社会救助{{f:cur.S|num}}起；安保勤务{{f:cur.A|num}}起；虚假警{{f:cur.X|num}}起；出动车辆{{f:cur.det.dispOf.other.truck|num}}次；出动人员{{f:cur.det.dispOf.other.person|num}}人次；死亡人数{{f:cur.dead|num}}人；受伤人数{{f:cur.hurt|num}}人；营救被困人员{{f:cur.det.rescued|num}}人；疏散人员{{f:cur.det.evacuated|num}}人。' },
+    { id: 'n-all', title: '夜·受理警情', on: true, period: 'night', text: '受理警情：总数{{f:cur.T|num}}起；出动车辆{{f:cur.truck|num}}次；出动飞机0架次；出动人员{{f:cur.person|num}}人次；死亡人数{{f:cur.dead|num}}人；受伤人数{{f:cur.hurt|num}}人；营救被困人员{{f:cur.det.rescued|num}}人；疏散人员{{f:cur.det.evacuated|num}}人。' }
+  ];
+
   /**
    * 周报的两段（1.12.0）。与每日那四段是**两套模板**，不是一套里的两段：
    * 周报只报本周与本年两句，每日要报当日处置、分布、原因、等级，混在一张清单里
@@ -137,18 +144,19 @@
      只有唯一周期就取它；被日、周两个组合同时引用的，固定为当日
      （日组合排在前面，出厂那四段当日文字的意图本来就是"报当日"）。
      推不出（没人引用）回落 day。 */
-  const DEFAULT_LIB = DEFAULT_TEMPLATES.concat(DEFAULT_WEEK_TEMPLATES)
+  const DEFAULT_LIB = DEFAULT_TEMPLATES.concat(DEFAULT_WEEK_TEMPLATES).concat(DEFAULT_NIGHT_TEMPLATES)
     .map(t => ({ id: t.id, title: t.title, period: t.period, on: t.on, text: t.text }));
 
   const DEFAULT_COMBOS = [
-    { id: 'c-day', name: '日常简报', period: 'day', ids: DEFAULT_TEMPLATES.map(t => t.id) },
+    { id: 'c-day', name: '白', period: 'day', ids: DEFAULT_TEMPLATES.map(t => t.id) },
     {
       /* 周报 = 本周两段 + 当日四段：周日与周一这两天既要报本周、也要报当日，
          这是原来的手工流程，也是旧「周方案接周套件 + 日套件」的结果。
          两段周报文字在前、四段当日文字在后，与旧拼接顺序逐段一致。 */
-      id: 'c-week', name: '周报', period: 'week',
+      id: 'c-week', name: '周', period: 'week',
       ids: DEFAULT_WEEK_TEMPLATES.concat(DEFAULT_TEMPLATES).map(t => t.id)
-    }
+    },
+    { id: 'c-night', name: '夜', period: 'night', ids: DEFAULT_NIGHT_TEMPLATES.map(t => t.id) }
   ];
   /* ── schema（1.16.3）────────────────────────────────────────
      模板是纯数据，坏数据不该等到出稿时才炸。保存前校验一次，比事后在

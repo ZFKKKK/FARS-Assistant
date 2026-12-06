@@ -111,6 +111,8 @@
    * 不编造一个还没走完的整月。日周期要减 86400000 再补回 1 秒，所以单独一支。
    */
   function periodStartOf(base, end, period) {
+    /* 夜 = 昨天整天：右端是今日 0 点减 1 秒，左端往前 24 小时再补回 1 秒 */
+    if (period === 'night') return new Date(end.getTime() - 86400000 + 1000);
     if (period === 'week') return weekStartOf(base);
     if (period === 'month') return new Date(base.getFullYear(), base.getMonth(), 1, 0, 0, 0, 0);
     if (period === 'quarter') {
@@ -196,7 +198,8 @@
     const anchorToday = anchorOf(n, ah0, am0, as0);
     const autoBase = st.passed ? anchorToday
       : anchorOf(new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1), ah0, am0, as0);
-    const base = parseBaseAt(c.baseAt) || autoBase;
+    /* 夜不看手填基准：它的窗口是日历意义上的“昨天”，与 18 点锚点无关 */
+    const base = (per === 'night') ? anchorOf(n, 0, 0, 0) : (parseBaseAt(c.baseAt) || autoBase);
     const [ah, am, as] = [base.getHours(), base.getMinutes(), base.getSeconds()];
     /* 基准时间的前一秒（18:00:00 → 17:59:59） */
     const end = new Date(base.getTime() - 1000);

@@ -540,10 +540,30 @@
       if (!t || !isFinite(t)) return false;        // 取不到时间的不判，不算"窗外"
       return t < W.cur.s.getTime() || t > W.cur.e.getTime();
     }).length;
+    /* 营救被困 / 疏散：这两个数**只在明细记录里**逐条存在，没有汇总行。
+       夜班简报要它们，所以这里按条累加（夜窗口只有一天，量很小）。
+       字段名来自明细响应：rescueNum、evacuateNum；取不到按 0，别印成空。 */
+    const sumOf = (k) => (detail || []).reduce((a, x) => {
+      const v = Number(String((x && x[k]) == null ? "" : x[k]).replace(/[,\s]/g, ""));
+      return a + (isFinite(v) && v > 0 ? v : 0);
+    }, 0);
+    const rescued = sumOf("rescueNum");
+    const evacuated = sumOf("evacuateNum");
+    /* 按类型累加出动（2026-12-07 用户确认归类）：
+       warningTypeValue 形如「火灾扑救/建构筑物火灾」，取第一个斜杠前的中文段判定；
+       除火灾扑救、抢险救援以外一律归“其他”（社会救助、安保勤务、虚假警）。 */
+    const dispOf = { fire: { truck: 0, person: 0 }, rescue: { truck: 0, person: 0 }, other: { truck: 0, person: 0 } };
+    (detail || []).forEach(x => {
+      const head = String((x && x.warningTypeValue) || "").split("/")[0].trim();
+      const bucket = head === "火灾扑救" ? dispOf.fire : (head === "抢险救援" ? dispOf.rescue : dispOf.other);
+      const num = (k) => { const v = Number(String((x && x[k]) == null ? "" : x[k]).replace(/[,\s]/g, "")); return isFinite(v) && v > 0 ? v : 0; };
+      bucket.truck += num("dispatchTruck");
+      bucket.person += num("dispatchNum");
+    });
     return { detail, detailLast, detailCount, townList, townRaw, townSum, coreTownList,
       majorList, nMajor, nMinor, minorList, minorListOk, nMinorCount,
       nCore, nCoreMajor, nCoreMinor, nCoreMinorCount, coreMajorList, coreMinorList,
-      causeList, causeSum, caused, severityBlank, detOutWin };
+      causeList, causeSum, caused, severityBlank, detOutWin, rescued, evacuated, dispOf };
   }
 
   /**
@@ -723,6 +743,8 @@
       /* ── 本期 ─────────────────────────────────────────────── */
       cur: {
         T: dT, F: dF, C: dC, N: dN, Q: dQ, O: dO,
+        /* 夜班简报要分类型报数：S 社会救助 / A 安保勤务 / X 虚假警 */
+        S: (typeof S !== "undefined" ? S : null), A: (typeof A !== "undefined" ? A : null), X: (typeof X !== "undefined" ? X : null),
         uF: wuF, uQ: wuQ, uO: wuO, uC: wuC, uN: wuN,
         yoyQ: wYoyQ, yoyC: wYoyC,
         hurt: casC.hurt, dead: casC.dead,
@@ -738,6 +760,10 @@
              三个区域各多少起。校验拿后者核对合并没算错，人问起也答得上。 */
           townList, townRaw, townSum, coreTownList,
           majorList, nMajor, nMinor, minorList, minorListOk,
+          /* 夜班简报要的营救/疏散：明细逐条累加，无汇总行 */
+          rescued: (c.cur && c.cur.det && c.cur.det.rescued) || 0, evacuated: (c.cur && c.cur.det && c.cur.det.evacuated) || 0,
+          /* 按类型的出动：夜班段 2/3 用这里，避免把火扑的车数挂在抢险名下 */
+          dispOf: (c.cur && c.cur.det && c.cur.det.dispOf) || { fire: { truck: 0, person: 0 }, rescue: { truck: 0, person: 0 }, other: { truck: 0, person: 0 } },
           /* 数出来的轻微只给校验对照（正文用的是减出来的那个），
              两者的差 = 这一版转给轻微条目的残差。 */
           nMinorCount,
