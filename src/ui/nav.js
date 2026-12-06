@@ -1106,6 +1106,10 @@
          记一条诊断，把原因写到入口的提示里，页面保持干净 */
       try { HT.obs.note({ code: 'CSS-FAIL', mod: 'nav', fact: 'panel.css 未能加载｜' + cssWhere() }); } catch (e) { }
       try { if (navApi) navApi.setTip('面板样式没加载成功，重新加载扩展试试'); } catch (e) { }
+      /* 宿主整个摘掉（2026-12-06）：以前只"不 show"，宿主还挂在页面上，
+         扩展被卸载/目录被删后上下文失效，裸 DOM 里的 SVG 图标会按默认尺寸
+         摊开成几个大黑块——用户看到的就是"页面上多了一大片阴影"。 */
+      try { host.remove(); } catch (e) { }
     };
 
     /* 补一条 <link>。返回 false 表示这一下没发起尝试（已有终态或已在途）——
@@ -1145,10 +1149,20 @@
     const inline = document.getElementById('ht-css-inline');
     if (inline && inline.textContent) { adopt(inline.textContent); show(); return; }
 
+    /* 扩展上下文可能已经失效：目录被删、扩展被停用/卸载后，已经注入的这段
+       脚本还在跑，但 `chrome.runtime.getURL` 会直接抛错。这时唯一正确的做法
+       是**什么都别画**——没有样式表，面板里的 SVG 会按默认尺寸摊开成黑块。 */
+    const ctxAlive = () => {
+      try { return !!(g.chrome && g.chrome.runtime && g.chrome.runtime.id); } catch (e) { return false; }
+    };
+    if (!ctxAlive()) { try { host.remove(); } catch (e) { } return; }
+
     const href = g.__HT_CSS_HREF || (() => {
       try { return g.chrome.runtime.getURL('panel.css'); } catch (e) { return ''; }
     })();
-    if (!href) { show(); return; }
+    /* 拿不到地址不是"可以裸奔"，是"这条链路断了"：以前这里 show()，
+       于是页面上留下没有样式的面板（2026-12-06 用户实测的巨大黑块）。 */
+    if (!href) { giveUp(); return; }
 
     /* 这里以前是「900ms 一到就 show」——样式没到也把宿主露出来。
        后果是**裸 DOM 铺在页面上**：面板里所有图标都是 `<svg viewBox="0 0 24 24">`，
