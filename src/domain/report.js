@@ -549,21 +549,15 @@
     }, 0);
     const rescued = sumOf("rescueNum");
     const evacuated = sumOf("evacuateNum");
-    /* 按类型累加出动（2026-12-07 用户确认归类）：
-       warningTypeValue 形如「火灾扑救/建构筑物火灾」，取第一个斜杠前的中文段判定；
-       除火灾扑救、抢险救援以外一律归“其他”（社会救助、安保勤务、虚假警）。 */
-    const dispOf = { fire: { truck: 0, person: 0 }, rescue: { truck: 0, person: 0 }, other: { truck: 0, person: 0 } };
-    (detail || []).forEach(x => {
-      const head = String((x && x.warningTypeValue) || "").split("/")[0].trim();
-      const bucket = head === "火灾扑救" ? dispOf.fire : (head === "抢险救援" ? dispOf.rescue : dispOf.other);
-      const num = (k) => { const v = Number(String((x && x[k]) == null ? "" : x[k]).replace(/[,\s]/g, "")); return isFinite(v) && v > 0 ? v : 0; };
-      bucket.truck += num("dispatchTruck");
-      bucket.person += num("dispatchNum");
-    });
+    /* 按类型累加出动（1.17.0 试过，1.17.3 撤）：
+       这份明细走 fireType=4 + isNoDamage=0，是**成灾条目**，行里全是「火灾扑救」，
+       抢险与「其他」永远累加出 0；而且火扑那一档与汇总行还差着补录。
+       夜班四段的出动改由综合查询汇总提供（见 buildContext 的 df/all），
+       四层 dispOf 一并删除——模板引擎只认注册过的字段，四层路径只会原样印出。 */
     return { detail, detailLast, detailCount, townList, townRaw, townSum, coreTownList,
       majorList, nMajor, nMinor, minorList, minorListOk, nMinorCount,
       nCore, nCoreMajor, nCoreMinor, nCoreMinorCount, coreMajorList, coreMinorList,
-      causeList, causeSum, caused, severityBlank, detOutWin, rescued, evacuated, dispOf };
+      causeList, causeSum, caused, severityBlank, detOutWin, rescued, evacuated };
   }
 
   /**
@@ -600,8 +594,22 @@
       detail, detailLast, detailCount, townList, townRaw, townSum, coreTownList,
       majorList, nMajor, nMinor, minorList, minorListOk, nMinorCount,
       nCore, nCoreMajor, nCoreMinor, nCoreMinorCount, coreMajorList, coreMinorList,
-      causeList, causeSum, caused, severityBlank, detOutWin
+      causeList, causeSum, caused, severityBlank, detOutWin, rescued, evacuated
     } = detailFacts(D, W, dC, isCore, townOut);
+
+    /* ── 夜班口径（1.17.3）─────────────────────────────────
+       起数取**综合查询汇总**（comprehensive/queryresult 的 fireWarning 盒），
+       与页面上「共查询到 N 起…其中一类…」逐字对得上。不再读统计报告：
+       报告与汇总是两套账，混着取会写出 64/175 这种既不等于页面、
+       也不等于任一套账的数（2026-12-07 出稿人指出）。
+       白 / 周仍用 cur.T / cur.F（报表口径），这里另立 sum* 一组，互不覆盖。 */
+    const hAll = (D.curHeadAll && D.curHeadAll.v) || null;
+    const sumNum = k => (hAll && hAll[k] !== undefined) ? hAll[k] : null;
+    /* 「其他」的总起数 = 社会救助 + 安保勤务 + 虚假警（2026-12-07 出稿人确认）。
+       三项缺一项就不给总数：加起来的数比缺项还不可核。 */
+    const sumS = sumNum('S'), sumA = sumNum('A'), sumX = sumNum('X');
+    const sumO = (sumS !== null && sumA !== null && sumX !== null)
+      ? sumS + sumA + sumX : null;
 
     /* ══ 处置与同比 ══
        CD_01 的列序（按 templateContent 逐字对过，别再猜）：
@@ -743,8 +751,21 @@
       /* ── 本期 ─────────────────────────────────────────────── */
       cur: {
         T: dT, F: dF, C: dC, N: dN, Q: dQ, O: dO,
-        /* 夜班简报要分类型报数：S 社会救助 / A 安保勤务 / X 虚假警 */
-        S: (typeof S !== "undefined" ? S : null), A: (typeof A !== "undefined" ? A : null), X: (typeof X !== "undefined" ? X : null),
+        /* 夜班口径：综合查询汇总那一行（1.17.3 §六.2）。
+           与上面的 T/F/Q 是两套账，白 / 周继续用报表口径，夜班只用这一组。
+           段 3 的社会救助 / 安保勤务 / 虚假警也取这里——报表那三个数
+           是今年以来的，印进夜报就错了一整年的量级。 */
+        sumT: sumNum('T'), sumF: sumNum('F'), sumQ: sumNum('Q'),
+        sumS, sumA, sumX,
+        /* 其他段开头的「总起数」= 上面三项之和 */
+        sumO,
+        /* 出动（1.17.3 §六.3，拍平成两层字段）：
+             df*  火扑段——火扑汇总（curHead，fireOnly 那一发，实测 66 / 372）；
+             all* 其余三段——全量汇总（curHeadAll）。
+           不再按明细分类型累加：这份明细是成灾条目，抢险与其他恒为 0。 */
+        dfTruck: (hfD && hfD.truck !== undefined) ? hfD.truck : null,
+        dfPerson: (hfD && hfD.person !== undefined) ? hfD.person : null,
+        allTruck: sumNum('truck'), allPerson: sumNum('person'),
         uF: wuF, uQ: wuQ, uO: wuO, uC: wuC, uN: wuN,
         yoyQ: wYoyQ, yoyC: wYoyC,
         hurt: casC.hurt, dead: casC.dead,
@@ -760,10 +781,8 @@
              三个区域各多少起。校验拿后者核对合并没算错，人问起也答得上。 */
           townList, townRaw, townSum, coreTownList,
           majorList, nMajor, nMinor, minorList, minorListOk,
-          /* 夜班简报要的营救/疏散：明细逐条累加，无汇总行 */
-          rescued: (c.cur && c.cur.det && c.cur.det.rescued) || 0, evacuated: (c.cur && c.cur.det && c.cur.det.evacuated) || 0,
-          /* 按类型的出动：夜班段 2/3 用这里，避免把火扑的车数挂在抢险名下 */
-          dispOf: (c.cur && c.cur.det && c.cur.det.dispOf) || { fire: { truck: 0, person: 0 }, rescue: { truck: 0, person: 0 }, other: { truck: 0, person: 0 } },
+          /* 夜班简报要的营救/疏散：明细逐条累加，无汇总行；取不到按 0 */
+          rescued, evacuated,
           /* 数出来的轻微只给校验对照（正文用的是减出来的那个），
              两者的差 = 这一版转给轻微条目的残差。 */
           nMinorCount,
@@ -865,6 +884,14 @@
         label: '本期 · 综合查询·火灾扑救出动',
         head: true, fireOnly: true,
         run: src => HT.fetchHead(getWin().cur, src.label, { fireOnly: true })
+      },
+      /* 本期**全量**汇总（1.17.3 §六.2/§六.3）：夜班四段的起数与「其他/受理」
+         的出动都取这一行。fireOnly 那一条只给火扑段的出动（66/372 是火扑口径），
+         其余段的起数必须读全量，否则「受理警情 63 起」会被写成 17。 */
+      curHeadAll: {
+        label: '本期 · 综合查询汇总',
+        head: true,
+        run: src => HT.fetchHead(getWin().cur, src.label)
       },
       /* 同比的基期：同一个接口、同一个口径，只换窗口。
          以前基期取报表 `CD_01` 的去年同日车次——那一半是任务单口径，
@@ -982,13 +1009,17 @@
     if (k === 'ytdHead') {
       D[k] = null;
       notices.push('综合查询汇总取不到，正文警情数退回报表口径');
-    } else if (k === 'curHead' || k === 'lastHead') {
+    } else if (k === 'curHead' || k === 'curHeadAll' || k === 'lastHead') {
       /* 处置只是"让数与页面那一行对得上"，取不到退回报表兜底 / 缺省措辞，
          不能让一次汇总失败把整份稿子拦下。 */
       D[k] = null;
-      notices.push(k === 'curHead'
-        ? '本期出动汇总取不到，退回报表口径'
-        : '去年同期出动汇总取不到，同比按缺失处理');
+      notices.push(k === 'lastHead'
+        ? '去年同期出动汇总取不到，同比按缺失处理'
+        : k === 'curHeadAll'
+          /* 夜班起数只认汇总（§六.2 明确不再读统计报告）：
+             取不到就缺着、在校验栏点名，不偷偷换一套账。 */
+          ? '本期汇总取不到，夜班起数与其余段出动按缺失处理'
+          : '本期出动汇总取不到，退回报表口径');
     } else if (k === 'lastYtdFire') {
       /* 同比的分母：取不到只让正文退回「同比x」，拖住整份稿子没有道理 */
       D[k] = null;

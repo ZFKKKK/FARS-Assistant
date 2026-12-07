@@ -155,6 +155,22 @@
       ]
     },
     {
+      c: 'alarm', g: '本期（汇总口径·夜班）',
+      items: [
+        /* 1.17.3：夜班四段的起数读综合查询汇总（页面上那一行），
+           与上面那组报表口径的 cur.T/F/Q 是两套账，名字分开。
+           段 3 的社会救助 / 安保勤务 / 虚假警同样只在这里有本期值。 */
+        N('cur.sumT', '接处警（汇总）', ['curHeadAll'], '起'),
+        N('cur.sumF', '火灾扑救（汇总）', ['curHeadAll'], '起'),
+        N('cur.sumQ', '抢险救援（汇总）', ['curHeadAll'], '起'),
+        N('cur.sumS', '社会救助（汇总）', ['curHeadAll'], '起'),
+        N('cur.sumA', '安保勤务（汇总）', ['curHeadAll'], '起'),
+        N('cur.sumX', '虚假警（汇总）', ['curHeadAll'], '起'),
+        /* 其他段的总起数 = 上面三项之和（不是汇总行里的另一个字段）。 */
+        N('cur.sumO', '社会救助及其他（汇总）', ['curHeadAll'], '起')
+      ]
+    },
+    {
       c: 'alarm', g: '本期占比',
       items: [
         U('cur.uF', '火灾扑救占比', ['curAlarm', 'curFire']),
@@ -225,6 +241,15 @@
         B('ph.cur.casualty', '伤亡结句', ['curFire']),
         /* 同一句换成「全市火灾」当主语，用在周报那种语境里 */
         B('ph.cur.casualtyCity', '伤亡结句（全市口径）', ['curFire'])
+      ]
+    },
+    {
+      c: 'fire', g: '本期营救与疏散',
+      items: [
+        /* 夜班四段每段都要这两个数；只在明细记录里（rescueNum / evacuateNum），
+           没有汇总行，所以按条累加，取不到按 0（见 report.js 的 detailFacts）。 */
+        N('cur.det.rescued', '营救被困人员', ['curDetail'], '人'),
+        N('cur.det.evacuated', '疏散人员', ['curDetail'], '人')
       ]
     },
     {
@@ -318,6 +343,13 @@
            声明了就会去取那 9 段，而正文已经不用它。 */
         N('cur.truck', '出动消防车辆', ['curHead'], '辆次'),
         N('cur.person', '出动指战员', ['curHead'], '人次'),
+        /* 夜班四段的出动（1.17.3 §六.3）：dispOf 拍平成两层。
+           df* 火扑段取火扑汇总；all* 抢险 / 其他 / 受理三段取全量汇总。
+           四层路径引擎不认（会原样印出 {{f:…}}），所以不能再写 cur.det.dispOf.x.y。 */
+        N('cur.dfTruck', '火灾扑救出动车辆', ['curHead'], '辆次'),
+        N('cur.dfPerson', '火灾扑救出动人员', ['curHead'], '人次'),
+        N('cur.allTruck', '全量出动车辆', ['curHeadAll'], '辆次'),
+        N('cur.allPerson', '全量出动人员', ['curHeadAll'], '人次'),
         N('last.truck', '去年同期出动车辆', ['lastHead'], '辆次')
       ]
     },

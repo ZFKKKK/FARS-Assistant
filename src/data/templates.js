@@ -71,11 +71,18 @@
     }
   ];
 
+  /* ── 夜班四段（1.17.0 定稿，1.17.3 改口径）────────────────────
+     固定四段、固定文字（见 docs/夜班简报口径.md §二），设置页不提供入口。
+
+     字段路径一律**两层**（`cur.xxx`）：模板引擎只认字段目录里注册过的键，
+     四层路径（`cur.det.dispOf.rescue.truck`）会原样印出 `{{f:…}}`。
+     起数取综合查询汇总（sumT/sumF/sumQ/sumS/sumA/sumX），
+     出动取汇总行：火扑段用火扑汇总（df*），其余三段用全量汇总（all*）。 */
   var DEFAULT_NIGHT_TEMPLATES = [
-    { id: 'n-fire', title: '夜·火灾扑救', on: true, period: 'night', text: '火灾扑救：总数{{f:cur.F|num}}起；出动车辆{{f:cur.truck|num}}次；出动飞机0架次；出动人员{{f:cur.person|num}}人次；死亡人数{{f:cur.dead|num}}人；受伤人数{{f:cur.hurt|num}}人；营救被困人员{{f:cur.det.rescued|num}}人；疏散人员{{f:cur.det.evacuated|num}}人。' },
-    { id: 'n-rescue', title: '夜·抢险救援', on: true, period: 'night', text: '抢险救援：起数{{f:cur.Q|num}}起；出动车辆{{f:cur.det.dispOf.rescue.truck|num}}次；出动飞机0架次；出动人员{{f:cur.det.dispOf.rescue.person|num}}人次；死亡人数{{f:cur.dead|num}}人；受伤人数{{f:cur.hurt|num}}人；营救被困人员{{f:cur.det.rescued|num}}人；疏散人员{{f:cur.det.evacuated|num}}人。' },
-    { id: 'n-other', title: '夜·其他', on: true, period: 'night', text: '其他：社会救助{{f:cur.S|num}}起；安保勤务{{f:cur.A|num}}起；虚假警{{f:cur.X|num}}起；出动车辆{{f:cur.det.dispOf.other.truck|num}}次；出动人员{{f:cur.det.dispOf.other.person|num}}人次；死亡人数{{f:cur.dead|num}}人；受伤人数{{f:cur.hurt|num}}人；营救被困人员{{f:cur.det.rescued|num}}人；疏散人员{{f:cur.det.evacuated|num}}人。' },
-    { id: 'n-all', title: '夜·受理警情', on: true, period: 'night', text: '受理警情：总数{{f:cur.T|num}}起；出动车辆{{f:cur.truck|num}}次；出动飞机0架次；出动人员{{f:cur.person|num}}人次；死亡人数{{f:cur.dead|num}}人；受伤人数{{f:cur.hurt|num}}人；营救被困人员{{f:cur.det.rescued|num}}人；疏散人员{{f:cur.det.evacuated|num}}人。' }
+    { id: 'n-fire', title: '火灾扑救', on: true, period: 'night', text: '火灾扑救：总数{{f:cur.sumF|num}}起；出动车辆{{f:cur.dfTruck|num}}次；出动飞机0架次；出动人员{{f:cur.dfPerson|num}}人次；死亡人数x人；受伤人数x人；营救被困人员{{f:cur.det.rescued|num}}人；疏散人员{{f:cur.det.evacuated|num}}人。' },
+    { id: 'n-rescue', title: '抢险救援', on: true, period: 'night', text: '抢险救援：起数{{f:cur.sumQ|num}}起；出动车辆{{f:cur.allTruck|num}}次；出动飞机0架次；出动人员{{f:cur.allPerson|num}}人次；死亡人数x人；受伤人数x人；营救被困人员{{f:cur.det.rescued|num}}人；疏散人员{{f:cur.det.evacuated|num}}人。' },
+    { id: 'n-other', title: '其他', on: true, period: 'night', text: '其他：总起数{{f:cur.sumO|num}}起；社会救助{{f:cur.sumS|num}}起；安保勤务{{f:cur.sumA|num}}起；虚假警{{f:cur.sumX|num}}起；出动车辆{{f:cur.allTruck|num}}次；出动人员{{f:cur.allPerson|num}}人次；死亡人数x人；受伤人数x人；营救被困人员{{f:cur.det.rescued|num}}人；疏散人员{{f:cur.det.evacuated|num}}人。' },
+    { id: 'n-all', title: '受理警情', on: true, period: 'night', text: '受理警情：总数{{f:cur.sumT|num}}起；出动车辆{{f:cur.allTruck|num}}次；出动飞机0架次；出动人员{{f:cur.allPerson|num}}人次；死亡人数x人；受伤人数x人；营救被困人员{{f:cur.det.rescued|num}}人；疏散人员{{f:cur.det.evacuated|num}}人。' }
   ];
 
   /**

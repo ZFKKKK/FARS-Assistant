@@ -356,6 +356,12 @@
    *
    * 先转义再包标签——顺序反了的话，正文里出现的 `<` 会把标记吃掉。
    * 只认 ASCII 数字：中文数字（"十二"）在稿子里只出现在日期与前缀。
+   *
+   * 独立的 `x`（1.17.3）：夜班四段的伤亡人数固定写成 `x`，等出稿人补。
+   * 它在这份稿子里是**要人处理**的占位，不是正文用字，所以只改显示这一条路径：
+   * 只读视图把它包成 `<span class="hx">x</span>` 染红；textarea 与复制仍取纯文本，
+   * 粘到公文里不会带上标签。只认独立成字的 x（前后都不是 ASCII 字母数字），
+   * 免得把 "xlsx" 这类词里的 x 也染红。
    */
   function markNums(s) {
     const txt = String(s == null ? '' : s);
@@ -367,7 +373,8 @@
     });
     const body = masked
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      .replace(/(\d+(?:\.\d+)?%?)/g, '<b class="hn">$1</b>');
+      .replace(/(\d+(?:\.\d+)?%?)/g, '<b class="hn">$1</b>')
+      .replace(/(^|[^A-Za-z0-9_])x(?![A-Za-z0-9_])/g, '$1<span class="hx">x</span>');
     return body.replace(/\u0001([\uE000-\uF8FF])\u0001/g, (_, ch) => {
       const one = hold[ch.charCodeAt(0) - 0xE000] || '';
       return '<i class="dt">' +

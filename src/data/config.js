@@ -936,6 +936,16 @@
         cfg.combos.push({ id: 'c-night', name: '夜', period: 'night', ids: HT.DEFAULT_NIGHT_TEMPLATES.map(t => t.id) });
       }
       cfg.combos.forEach(x => { if (x.period === 'day') x.name = '白'; if (x.period === 'week') x.name = '周'; });
+      /* 1.17.3：夜班四段的文字是写死的（§二 固定四段）。旧版（1.17.0 以来）存下来的
+         文本还带着四层 dispOf 路径与未注册字段——升级后它们只会原样印出
+         `{{f:…}}`。按 id 换回出厂文本；标题与开关不动，只换正文与周期。
+         只刷夜班这一套：白 / 周的旧文本不在这条修复的管辖里。 */
+      const byNight = Object.create(null);
+      HT.DEFAULT_NIGHT_TEMPLATES.forEach(t => { byNight[t.id] = t; });
+      cfg.tpls = cfg.tpls.map(t => {
+        const d = byNight[t.id];
+        return d ? Object.assign({}, t, { title: d.title, period: 'night', text: d.text }) : t;
+      });
     }
     cfg.pick = normPick(c && c.pick, cfg.combos);
     /* 老键全删：留着会被下次 saveCfg 原样写回去，然后某天又被读出来用一遍。

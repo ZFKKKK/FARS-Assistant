@@ -1621,6 +1621,13 @@
   font-weight: var(--ht-w-med);
   font-variant-numeric: tabular-nums;
 }
+/* 夜班简报里那几处独立 `x`（伤亡人数待填）：显示层染红，提示"这里还没数"。
+   只出现在只读视图（markNums 包出来的 span）；textarea 与复制不带标记，
+   粘进公文里仍是纯文本 x。用 --ht-ba（红 700），与校验红灯同一语义。 */
+.ht-item .ro .hx {
+  color: var(--ht-ba);
+  font-weight: var(--ht-w-med);
+}
 /* 日期与时段：整段一处颜色（1.4.5）。
    以前只有里面的数字被染成强调色，"月""日""时"留在墨色，
    「11月12日18时」读起来像被剪成三截；现在整段由一个色承担。
